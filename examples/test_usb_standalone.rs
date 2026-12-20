@@ -146,16 +146,16 @@ fn main() -> ! {
                         write_str(&mut serial, &buf[pos..]);
                         write_str(&mut serial, b"\r\n");
                     } else if line == b"STATS" {
-                        write_str(&mut serial, b"USB Standalone Test Active\r\n");
-                        let passed = PASS_COUNT.load(Ordering::Relaxed);
-                        let failed = FAIL_COUNT.load(Ordering::Relaxed);
-                        let echoes = ECHO_COUNT.load(Ordering::Relaxed);
-                        write_str(&mut serial, b"Pass: ");
-                        write_dec(&mut serial, passed);
+                        // One line per command: the host reads until the first line ending
+                        // and takes what follows as the next command's answer (2026-12-21:
+                        // a second line here cost the first PING its PONG).
+                        write_str(&mut serial, b"USB Standalone Test Active");
+                        write_str(&mut serial, b" Pass: ");
+                        write_dec(&mut serial, PASS_COUNT.load(Ordering::Relaxed));
                         write_str(&mut serial, b" Fail: ");
-                        write_dec(&mut serial, failed);
+                        write_dec(&mut serial, FAIL_COUNT.load(Ordering::Relaxed));
                         write_str(&mut serial, b" Echoes: ");
-                        write_dec(&mut serial, echoes);
+                        write_dec(&mut serial, ECHO_COUNT.load(Ordering::Relaxed));
                         write_str(&mut serial, b" Polls: ");
                         write_dec(&mut serial, poll_count);
                         write_str(&mut serial, b"\r\n");

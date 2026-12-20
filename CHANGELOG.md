@@ -68,7 +68,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which pyserial and every terminal send as one packet — so the command fell
   to the echo, and on the board 2026-12-21 `PING` got no `PONG` 10 times of
   10 (the tests that passed had passed on the echo). The line ending is
-  taken off now, whichever it was; `STATS` and `BYE` the same way.
+  taken off now, whichever it was; `STATS` and `BYE` the same way. And one
+  line per command: `STATS` answered in two, the host reads to the first
+  line ending, and the second line was taken as the next command's answer —
+  the first `PING` lost its `PONG` to it and every answer after was one
+  behind. The host drops what is still waiting before it asks.
 
 ### Changed
 
