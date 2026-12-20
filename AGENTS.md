@@ -140,9 +140,12 @@ every example that is not a `display_*` (a person must look), not usb
 | `display_*` | `probe-rs run --chip STM32F469NIHx --example display_touch_rgb565 --features framebuffer,touch` | a person's eyes | the panel, the touch |
 
 On a host with more than one debug probe (the bench host has the F469's
-ST-Link and an ESP JTAG), `PROBE_SERIAL=066FFF505567494867224125 ./run_tests.sh …`
-— without it the runner refuses and prints `probe-rs list`, rather than
-guess which board to flash. On the shared bench the place is held first:
+ST-Link and an ESP JTAG), `PROBE_SERIAL=066FFF505567494867224125
+./run_tests.sh …` — the serial as `probe-rs list` shows it; the runner looks
+it up there and passes `probe-rs` the selector it documents,
+`VID:PID:Serial`. Without it the runner refuses and prints `probe-rs list`,
+rather than guess which board to flash; so it does for a serial that is
+not in the list. On the shared bench the place is held first:
 `conwrt-bench`'s `tools/bench_take.py -p f469-specter-film --as
 'stm32f469i-disc#<issue>~est=<m>~<purpose>' -- ./run_tests.sh …`.
 

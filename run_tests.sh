@@ -8,9 +8,10 @@
 #   --list:     print the suites and exit
 #   --no-flash: skip flashing (useful for re-running with already-flashed firmware)
 #   PROBE_SERIAL=<serial> when the host has more than one debug probe: without it the runner
-#               refuses rather than guesses which board to flash (PROBE_SERIAL=066FFF505567494867224125
-#               is the F469 on ai-legion-small; the embassy BSP's bench wrapper resolves it
-#               from the board's place)
+#               refuses rather than guesses which board to flash. The serial is the one
+#               `probe-rs list` shows (066FFF505567494867224125 is the F469 on
+#               ai-legion-small); the runner looks it up there and passes probe-rs the
+#               selector it documents, VID:PID:Serial.
 #
 # Requirements: probe-rs, cargo, an ARM target installed
 
@@ -74,7 +75,10 @@ for line in sys.stdin:
 }
 
 # Exactly one probe must be in view, or the one to use must be named. Never a guess:
-# two probes on a host are two boards, and one of them is somebody else's.
+# two probes on a host are two boards, and one of them is somebody else's. A named
+# probe is looked up in the list — the list is where its VID:PID comes from — and
+# `--probe` gets the selector probe-rs documents, VID:PID:Serial (what the embassy
+# BSP's bench wrapper builds too, and what ran on this board).
 check_probe() {
     local listed
     listed=$(probe-rs list 2>/dev/null)
@@ -83,13 +87,37 @@ check_probe() {
         echo "Connect an ST-Link or J-Link probe and try again." >> "$REPORT_FILE"
         exit 2
     fi
-    if [ -z "$PROBE_SERIAL" ] && [ "$(grep -c '^\[[0-9]*\]:' <<<"$listed")" -gt 1 ]; then
-        echo -e "${RED}ERROR: more than one debug probe on this host, and PROBE_SERIAL is not set${NC}"
+    if [ -z "$PROBE_SERIAL" ]; then
+        if [ "$(grep -c '^\[[0-9]*\]:' <<<"$listed")" -gt 1 ]; then
+            echo -e "${RED}ERROR: more than one debug probe on this host, and PROBE_SERIAL is not set${NC}"
+            sed 's/^/  /' <<<"$listed"
+            echo "Set PROBE_SERIAL=<serial> to the probe of the board under test. Nothing was flashed."
+            echo "ERROR: probe not named" >> "$REPORT_FILE"
+            exit 2
+        fi
+        return
+    fi
+    local line vidpid
+    # `|| true`: a grep that finds nothing is a non-zero pipeline, and under pipefail and
+    # set -e that would end the run here, before it says why.
+    line=$(grep -F -- "$PROBE_SERIAL" <<<"$listed" | head -1 || true)
+    if [ -z "$line" ]; then
+        echo -e "${RED}ERROR: PROBE_SERIAL=${PROBE_SERIAL} matches no probe on this host${NC}"
         sed 's/^/  /' <<<"$listed"
-        echo "Set PROBE_SERIAL=<serial> to the probe of the board under test. Nothing was flashed."
-        echo "ERROR: probe not named" >> "$REPORT_FILE"
+        echo "Nothing was flashed."
+        echo "ERROR: probe not found" >> "$REPORT_FILE"
         exit 2
     fi
+    vidpid=$(grep -oE '[0-9a-fA-F]{4}:[0-9a-fA-F]{4}' <<<"$line" | head -1 || true)
+    if [ -z "$vidpid" ]; then
+        echo -e "${RED}ERROR: could not read the probe's VID:PID from its line in the list${NC}"
+        echo "  ${line}"
+        echo "Nothing was flashed."
+        echo "ERROR: probe selector" >> "$REPORT_FILE"
+        exit 2
+    fi
+    probe_args=(--probe "${vidpid}:${PROBE_SERIAL}")
+    export PROBE_RS_PROBE="${vidpid}:${PROBE_SERIAL}"
 }
 
 is_suite() {
@@ -119,9 +147,8 @@ suite_timeout() {
 
 CHIP="STM32F469NIHx"
 PROBE_PROTOCOL="Swd"
-PROBE_SERIAL="${PROBE_SERIAL:-}"
+PROBE_SERIAL="${PROBE_SERIAL:-}" # the serial `probe-rs list` shows; the selector is built from the list
 probe_args=()
-[ -n "$PROBE_SERIAL" ] && probe_args=(--probe "$PROBE_SERIAL")
 TIMEOUT_DEFAULT=120
 RTT_TIMEOUT=90
 
@@ -445,7 +472,8 @@ if [[ "$TARGET" == "--help" || "$TARGET" == "-h" ]]; then
     echo ""
     echo "Options:"
     echo "  --no-flash  Skip flashing (re-run already-flashed firmware)"
-    echo "  PROBE_SERIAL=<serial>  when the host has more than one probe (the runner refuses to guess)"
+    echo "  PROBE_SERIAL=<serial>  when the host has more than one probe (the runner refuses to guess);"
+    echo "                          the serial as probe-rs list shows it"
     echo ""
     echo "Results are saved to test-results/"
     exit 0

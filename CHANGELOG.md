@@ -36,7 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The runner names its probe. With more than one debug probe on the host and
   no `PROBE_SERIAL`, it refuses — printing `probe-rs list` — instead of
   guessing which board to flash (the bench host has the F469's ST-Link and
-  an ESP JTAG on it); with `PROBE_SERIAL` it passes `--probe`.
+  an ESP JTAG on it). A named serial is looked up in the list — the list is
+  where its VID:PID comes from — and `probe-rs` gets the selector it
+  documents, `VID:PID:Serial`, as `--probe` and as `PROBE_RS_PROBE`; a
+  serial that matches no probe refuses.
 - A single-suite run no longer ends silently when the suite has already
   finished by itself: the `kill` that reaps `probe-rs` failed under
   `set -e`, and the run exited 1 with no result and no report. (`all` was
