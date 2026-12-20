@@ -55,7 +55,15 @@ def wait_for_device(device_hint, timeout=30):
 
 
 def send_and_recv(ser, data, timeout=2.0):
-    """Send data and receive response."""
+    """Send data and receive its answer: the first line the device sends after it.
+
+    Anything still waiting from an earlier command is dropped first: an answer that
+    arrived late belongs to the command that asked, not to the next one (on the board,
+    2026-12-21, a leftover line cost the first PING its PONG, and every answer after
+    it was one behind).
+    """
+    if ser.in_waiting > 0:
+        ser.reset_input_buffer()
     ser.write(data)
     ser.flush()
     start = time.time()
