@@ -72,7 +72,7 @@ optional = true
 
 [dependencies.stm32f4xx-hal]
 git = "https://github.com/Amperstrand/stm32f4xx-hal"
-rev = "0c5bc3d"
+rev = "fc4c83e"
 default-features = false
 features = ["stm32f469", "stm32-fmc", "dsihost", "sdio-host", "usb_fs"]
 

@@ -101,6 +101,12 @@ See [Amperstrand/micronuts#19](https://github.com/Amperstrand/micronuts/issues/1
 
 **Corrected understanding** (2026-05-07): The 48MHz clock comes from PLLSAI_Q (`divq: DIV8`), not PLLSAI_P. Embassy writes CK48MSEL to DCKCFGR (correct register for F469). DCKCFGR2 does not exist on STM32F469 — the "DCKCFGR2 workaround" was always a no-op. See Amperstrand/embassy-stm32f469i-disco#27 for hardware test evidence.
 
+**On the HAL's canonical line (since `fc4c83e`, 2026-12-20)** `DisplayController::new_dsi()`
+writes PLLSAICFGR with `.modify()`, N and R only — it no longer clobbers P and Q. That
+does not retire `restore_pllsai_dividers()`: it is the one place this BSP sets them
+(P=DIV8, Q=DIV8 — the 48 MHz), so there it configures rather than repairs. Its comment
+says both.
+
 ## Cross-Project Recurring Patterns
 
 These patterns recur across Amperstrand STM32F469 projects (gm65-scanner, micronuts, microfips, specter-diy, both BSPs). See embassy BSP AGENTS.md for full details.

@@ -40,12 +40,15 @@ use embedded_hal::delay::DelayNs;
 use nt35510::{Nt35510, PanelTiming};
 use otm8009a::{Otm8009A, Otm8009AConfig};
 
-/// Fix PLLSAI P and Q dividers after DisplayController::new().
+/// Set the PLLSAI P and Q dividers after DisplayController::new().
 ///
-/// DisplayController::new() uses .write() on PLLSAICFGR which resets P to 0
-/// (reserved, RM0386 §7.3.3) and Q to default. This function preserves the
-/// N and R values that DisplayController::new() calculated for the target
-/// pixel clock, and only fixes P=DIV8 and Q=DIV8.
+/// This is the one place this BSP writes them: P=DIV8 and Q=DIV8, Q being
+/// the 48 MHz this board takes from PLLSAI for USB and the RNG. On the HAL
+/// line up to `05d999d`, `DisplayController::new()` used `.write()` on
+/// PLLSAICFGR and reset P to a reserved value and Q to its default, so this
+/// repaired that; since `0c5bc3d` it uses `.modify()` and writes only N and
+/// R, so this is where P and Q are configured rather than restored. The N
+/// and R it calculated for the pixel clock are kept.
 ///
 /// RM0386 §7.3.1: PLLSAICFGR must not be programmed when PLLSAION=1.
 fn restore_pllsai_dividers() {
