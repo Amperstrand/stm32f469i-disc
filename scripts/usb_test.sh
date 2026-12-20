@@ -23,8 +23,9 @@ DURATION=${1:-30}
 DEVICE=${2:-/dev/ttyACM0}
 CHIP="STM32F469NIHx"
 EXAMPLE="test_usb_standalone"
-ELF_PATH="target/thumbv7em-none-eabihf/release/examples/${EXAMPLE}"
+ELF_PATH="" # from cargo's own message, after the build: a target-dir set in any config
 BIN_PATH="/tmp/${EXAMPLE}.bin"
+TARGET_TRIPLE="thumbv7em-none-eabihf"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -39,8 +40,23 @@ echo ""
 
 # Step 1: Build
 echo -e "${YELLOW}[1/4] Building ${EXAMPLE}...${NC}"
-cargo build --release --example "$EXAMPLE" 2>&1
-echo -e "${GREEN}  Build OK${NC}"
+cargo build --release --target "$TARGET_TRIPLE" --example "$EXAMPLE" 2>&1
+# Where cargo put it — cargo says (a second, cached build); a guess under ./target misses
+# whenever a target-dir is set elsewhere, as it is in ~/.cargo/config.toml on the bench host.
+ELF_PATH=$(cargo build --release --target "$TARGET_TRIPLE" --example "$EXAMPLE" \
+    --message-format=json-render-diagnostics 2>/dev/null |
+    python3 -c '
+import json, sys
+for line in sys.stdin:
+    m = json.loads(line)
+    if m.get("reason") == "compiler-artifact" and m.get("target", {}).get("name") == sys.argv[1] and m.get("executable"):
+        print(m["executable"])
+        break' "$EXAMPLE")
+if [ -z "$ELF_PATH" ] || [ ! -f "$ELF_PATH" ]; then
+    echo -e "${RED}  cargo did not say where it put ${ELF_PATH:-the ELF}; nothing is flashed${NC}"
+    exit 2
+fi
+echo -e "${GREEN}  Build OK: ${ELF_PATH}${NC}"
 
 # Step 2: Convert to binary
 echo -e "${YELLOW}[2/4] Converting to binary...${NC}"
