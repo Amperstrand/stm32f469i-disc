@@ -28,7 +28,7 @@ use crate::hal::{
         ColorCoding, DsiChannel, DsiCmdModeTransmissionKind, DsiConfig, DsiHost, DsiInterrupts,
         DsiMode, DsiPhyTimers, DsiPllConfig, DsiVideoMode, LaneCount,
     },
-    ltdc::{DisplayConfig, DisplayController, PixelFormat},
+    ltdc::{DisplayConfig, DisplayController, PixelFormat, SupportedWord},
     pac::{DMA2D, DSI, LTDC},
     prelude::*,
     rcc::Rcc,
@@ -57,10 +57,8 @@ fn restore_pllsai_dividers() {
 
     // Only fix P (from reserved 0 to DIV8) and Q (to DIV8)
     // PRESERVE N and R from DisplayController::new()
-    rcc.pllsaicfgr().modify(|_, w| unsafe {
-        w.pllsaip().bits(3)
-         .pllsaiq().bits(8)
-    });
+    rcc.pllsaicfgr()
+        .modify(|_, w| unsafe { w.pllsaip().bits(3).pllsaiq().bits(8) });
 
     // Re-enable PLLSAI and wait for lock
     rcc.cr().modify(|_, w| w.pllsaion().on());
@@ -431,7 +429,8 @@ pub fn init_dsi(
 
     #[cfg(feature = "defmt")]
     defmt::info!("Initializing DSI...");
-    let mut dsi_host = DsiHost::init(dsi_pll_config, display_config, dsi_config, dsi, rcc).expect("DSI host init failed");
+    let mut dsi_host = DsiHost::init(dsi_pll_config, display_config, dsi_config, dsi, rcc)
+        .expect("DSI host init failed");
 
     dsi_host.configure_phy_timers(DsiPhyTimers {
         // RM0386 §19.4.4 CLTCR/DLTCR: D-PHY lane transition timers.
@@ -455,11 +454,15 @@ pub fn init_dsi(
     dsi_host
 }
 
-
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Why [`init_display`] gave up, by the step that failed.
 pub enum DisplayInitError {
+    /// Step 1, the DSI host, did not come up. Declared for the step; `init_dsi`
+    /// is infallible today, so nothing returns this yet.
     DsiHostInit,
+    /// Step 5, the panel's controller (NT35510 or OTM8009A), did not finish its
+    /// initialization.
     PanelInit,
 }
 
@@ -474,7 +477,7 @@ pub enum DisplayInitError {
 /// 6. Panel init (NT35510 power sequence + sleep out + display on + backlight)
 /// 7. Switch DSI to high-speed mode
 #[allow(clippy::too_many_arguments)]
-pub fn init_display<T: crate::hal::ltdc::SupportedWord>(
+pub fn init_display<T: SupportedWord>(
     dsi: DSI,
     ltdc: LTDC,
     dma2d: DMA2D,
@@ -484,21 +487,12 @@ pub fn init_display<T: crate::hal::ltdc::SupportedWord>(
     orientation: DisplayOrientation,
     color_coding: ColorCoding,
     pixel_format: PixelFormat,
-    log_prefix: &str,
-) -> Result<
-    (
-        crate::hal::ltdc::DisplayController<T>,
-        LcdController,
-        DisplayOrientation,
-    ),
-    DisplayInitError,
-> {
-    use crate::hal::ltdc::SupportedWord;
-
+    _log_prefix: &str,
+) -> Result<(DisplayController<T>, LcdController, DisplayOrientation), DisplayInitError> {
     #[cfg(feature = "defmt")]
     defmt::info!(
         "[{}] starting, hint={:?}, orientation={:?}",
-        log_prefix,
+        _log_prefix,
         board_hint,
         orientation
     );
@@ -508,25 +502,17 @@ pub fn init_display<T: crate::hal::ltdc::SupportedWord>(
         nt35510::PANEL_HEIGHT,
         nt35510::PanelTiming::PORTRAIT_DSI,
     );
-    let mut dsi_host = init_dsi(
-        dsi,
-        rcc,
-        display_timing,
-        color_coding,
-        27_429.kHz(),
-        16,
-        0,
-    );
+    let mut dsi_host = init_dsi(dsi, rcc, display_timing, color_coding, 27_429.kHz(), 16, 0);
     #[cfg(feature = "defmt")]
-    defmt::info!("[{}] step 1: DSI host initialized", log_prefix);
+    defmt::info!("[{}] step 1: DSI host initialized", _log_prefix);
 
     delay.delay_ms(20);
 
     #[cfg(feature = "defmt")]
-    defmt::info!("[{}] step 2: probing LCD controller...", log_prefix);
+    defmt::info!("[{}] step 2: probing LCD controller...", _log_prefix);
     let controller = detect_lcd_controller(&mut dsi_host, delay, board_hint);
     #[cfg(feature = "defmt")]
-    defmt::info!("[{}] step 2: detected {:?}", log_prefix, controller);
+    defmt::info!("[{}] step 2: detected {:?}", _log_prefix, controller);
 
     // Stop DSI host before LTDC init — ST BSP ordering:
     // HAL_DSI_Stop() → config → HAL_LTDC_Init() → HAL_DSI_Start().
@@ -535,7 +521,7 @@ pub fn init_display<T: crate::hal::ltdc::SupportedWord>(
     let hse_freq = 8.MHz();
     let is_rgb565 = matches!(pixel_format, PixelFormat::RGB565);
 
-    let display_ctrl = crate::hal::ltdc::DisplayController::<T>::new(
+    let display_ctrl = DisplayController::<T>::new(
         ltdc,
         dma2d,
         None,
@@ -549,7 +535,7 @@ pub fn init_display<T: crate::hal::ltdc::SupportedWord>(
     );
     restore_pllsai_dividers();
     #[cfg(feature = "defmt")]
-    defmt::info!("[{}] step 3: LTDC initialized", log_prefix);
+    defmt::info!("[{}] step 3: LTDC initialized", _log_prefix);
 
     // Start DSI (host + wrapper) AFTER LTDC — ST BSP ordering.
     dsi_host.start();
@@ -560,14 +546,20 @@ pub fn init_display<T: crate::hal::ltdc::SupportedWord>(
     delay.delay_ms(120);
 
     #[cfg(feature = "defmt")]
-    defmt::info!("[{}] step 4: setting DSI command mode (low-power RX)", log_prefix);
+    defmt::info!(
+        "[{}] step 4: setting DSI command mode (low-power RX)",
+        _log_prefix
+    );
     dsi_host.set_command_mode_transmission_kind(DsiCmdModeTransmissionKind::AllInLowPower);
     dsi_host.force_rx_low_power(true);
 
     match controller {
         LcdController::Nt35510 => {
             #[cfg(feature = "defmt")]
-            defmt::info!("[{}] step 5: initializing NT35510 (B08 revision)...", log_prefix);
+            defmt::info!(
+                "[{}] step 5: initializing NT35510 (B08 revision)...",
+                _log_prefix
+            );
             let mut panel = Nt35510::new();
             if is_rgb565 {
                 panel
@@ -594,11 +586,14 @@ pub fn init_display<T: crate::hal::ltdc::SupportedWord>(
                     .map_err(|_| DisplayInitError::PanelInit)?;
             }
             #[cfg(feature = "defmt")]
-            defmt::info!("[{}] step 5: NT35510 init complete", log_prefix);
+            defmt::info!("[{}] step 5: NT35510 init complete", _log_prefix);
         }
         LcdController::Otm8009A => {
             #[cfg(feature = "defmt")]
-            defmt::info!("[{}] step 5: initializing OTM8009A (B07 and earlier)...", log_prefix);
+            defmt::info!(
+                "[{}] step 5: initializing OTM8009A (B07 and earlier)...",
+                _log_prefix
+            );
             let otm_config = Otm8009AConfig {
                 frame_rate: otm8009a::FrameRate::_60Hz,
                 mode: orientation.otm8009a_mode(),
@@ -607,9 +602,10 @@ pub fn init_display<T: crate::hal::ltdc::SupportedWord>(
                 rows: nt35510::PANEL_HEIGHT,
             };
             let mut otm = Otm8009A::new();
-            otm.init(&mut dsi_host, otm_config, delay).map_err(|_| DisplayInitError::PanelInit)?;
+            otm.init(&mut dsi_host, otm_config, delay)
+                .map_err(|_| DisplayInitError::PanelInit)?;
             #[cfg(feature = "defmt")]
-            defmt::info!("[{}] step 5: OTM8009A init complete", log_prefix);
+            defmt::info!("[{}] step 5: OTM8009A init complete", _log_prefix);
         }
     }
 
@@ -617,7 +613,11 @@ pub fn init_display<T: crate::hal::ltdc::SupportedWord>(
     dsi_host.force_rx_low_power(false);
     dsi_host.set_command_mode_transmission_kind(DsiCmdModeTransmissionKind::AllInHighSpeed);
     #[cfg(feature = "defmt")]
-    defmt::info!("[{}] step 6: DSI in high-speed mode, controller={:?}", log_prefix, controller);
+    defmt::info!(
+        "[{}] step 6: DSI in high-speed mode, controller={:?}",
+        _log_prefix,
+        controller
+    );
 
     Ok((display_ctrl, controller, orientation))
 }
@@ -632,13 +632,15 @@ pub fn init_display_full(
     delay: &mut impl DelayNs,
     board_hint: BoardHint,
     orientation: DisplayOrientation,
-) -> (
-    crate::hal::ltdc::DisplayController<u16>,
-    LcdController,
-    DisplayOrientation,
-) {
+) -> (DisplayController<u16>, LcdController, DisplayOrientation) {
     init_display(
-        dsi, ltdc, dma2d, rcc, delay, board_hint, orientation,
+        dsi,
+        ltdc,
+        dma2d,
+        rcc,
+        delay,
+        board_hint,
+        orientation,
         ColorCoding::SixteenBitsConfig1,
         PixelFormat::RGB565,
         "init_display_full",
@@ -656,13 +658,15 @@ pub fn init_display_full_argb8888(
     delay: &mut impl DelayNs,
     board_hint: BoardHint,
     orientation: DisplayOrientation,
-) -> (
-    crate::hal::ltdc::DisplayController<u32>,
-    LcdController,
-    DisplayOrientation,
-) {
+) -> (DisplayController<u32>, LcdController, DisplayOrientation) {
     init_display(
-        dsi, ltdc, dma2d, rcc, delay, board_hint, orientation,
+        dsi,
+        ltdc,
+        dma2d,
+        rcc,
+        delay,
+        board_hint,
+        orientation,
         ColorCoding::TwentyFourBits,
         PixelFormat::ARGB8888,
         "init_display_full_argb8888",

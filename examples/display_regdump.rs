@@ -281,7 +281,7 @@ fn main() -> ! {
             let s = concat("pix_clk: ", clk_s, &mut buf);
             let mut buf2 = [0u8; 64];
             let s2 = concat(s, " kHz  (embassy=27429)", &mut buf2);
-            let style = if pixel_clock_khz >= 27_000 && pixel_clock_khz <= 27_900 {
+            let style = if (27_000..=27_900).contains(&pixel_clock_khz) {
                 green
             } else {
                 MonoTextStyle::new(&FONT_6X10, Rgb888::RED)
