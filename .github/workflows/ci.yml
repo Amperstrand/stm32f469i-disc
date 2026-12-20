@@ -32,28 +32,14 @@ jobs:
           key: ${{ matrix.features }}
       - name: Build library
         run: cargo build --release --target thumbv7em-none-eabihf ${{ matrix.features }}
-      - name: Build examples (default features)
-        if: matrix.features == ''
-        run: |
-          for ex in test_led test_gpio test_uart test_timers test_dma test_sdram test_sdram_full test_lcd test_touch test_all test_soak hw_diag test_usb_standalone defmt_hse_test gpio_hal_blinky display_dsi_lcd display_touch fmc_sdram_test sdio_raw_test defmt_smoke; do
-            cargo build --release --target thumbv7em-none-eabihf --example "$ex"
-          done
       - name: Build examples (no default features, defmt-free only)
         if: matrix.features == '--no-default-features'
         run: |
           # Only test_usb_standalone works without defmt - other examples use defmt macros
           cargo build --release --target thumbv7em-none-eabihf --example test_usb_standalone --no-default-features --features usb_fs
-      - name: Build examples (all features)
-        if: contains(matrix.features, 'framebuffer,touch')
-        run: |
-          for ex in test_lcd test_all hw_diag test_touch; do
-            cargo build --release --target thumbv7em-none-eabihf --example "$ex" --features framebuffer,touch,defmt,rng
-          done
-      - name: Build examples (usb_fs)
-        if: contains(matrix.features, 'usb_fs')
-        run: |
-          cargo build --release --target thumbv7em-none-eabihf --example usb_cdc_serial --features usb_fs
-          cargo build --release --target thumbv7em-none-eabihf --example test_usb_standalone --features usb_fs
+      - name: Build every example (default features, then all features)
+        if: matrix.features == ''
+        run: ./scripts/build-examples.sh
 
   clippy:
     runs-on: ubuntu-latest
@@ -70,13 +56,8 @@ jobs:
         run: cargo clippy --release --target thumbv7em-none-eabihf -- -D warnings
       - name: Clippy library (all features)
         run: cargo clippy --release --target thumbv7em-none-eabihf --features framebuffer,touch,defmt,rng -- -D warnings
-      - name: Clippy examples
-        run: |
-          for ex in test_led test_gpio test_uart test_timers test_dma test_sdram test_sdram_full test_lcd test_touch test_all test_soak hw_diag test_usb_standalone defmt_hse_test gpio_hal_blinky display_dsi_lcd display_touch fmc_sdram_test sdio_raw_test defmt_smoke; do
-            cargo clippy --release --target thumbv7em-none-eabihf --example "$ex" -- -D warnings
-          done
-          cargo clippy --release --target thumbv7em-none-eabihf --example display_hello_eg --features framebuffer -- -D warnings
-          cargo clippy --release --target thumbv7em-none-eabihf --example usb_cdc_serial --features usb_fs -- -D warnings
+      - name: Clippy every example
+        run: ./scripts/build-examples.sh clippy
 
   doc:
     runs-on: ubuntu-latest

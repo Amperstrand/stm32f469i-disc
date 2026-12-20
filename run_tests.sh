@@ -1,8 +1,11 @@
 #!/bin/bash
 # BSP Test Runner - Flash, capture RTT, parse results
 #
-# Usage: ./run_tests.sh [test_name|all] [--no-flash]
-#   test_name: test_led, test_sdram, test_sdram_full, test_gpio, test_uart, test_timers, test_dma, test_touch, test_lcd, test_usb, test_all, hw_diag, or "all"
+# Usage: ./run_tests.sh [test_name|all|--list] [--no-flash]
+#   test_name:  an example the crate declares; `all` runs every example that is a
+#               suite — not a display_ (a person must look), not usb (st-flash, not
+#               probe-rs: make usb-test), not explicit-only (test_soak)
+#   --list:     print the suites and exit
 #   --no-flash: skip flashing (useful for re-running with already-flashed firmware)
 #
 # Requirements: probe-rs, cargo, an ARM target installed
@@ -14,6 +17,43 @@ GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 CYAN='\033[0;36m'
 NC='\033[0m'
+
+# Which examples are suites is read from cargo, never listed here. Until 2026-12-20
+# this script, the Makefile, ci.yml and AGENTS.md each kept a list, and each named
+# examples that had been removed (the LED, GPIO, UART, timer, DMA and LCD suites, and
+# test_all, test_sdram_full, defmt_hse_test): `all` could not run past its first suite.
+EXPLICIT_ONLY="test_soak" # hours; run it by name
+
+example_names() {
+    cargo metadata --format-version 1 --no-deps | python3 -c '
+import json, sys
+for t in json.load(sys.stdin)["packages"][0]["targets"]:
+    if "example" in t["kind"]:
+        print(t["name"])'
+}
+
+is_suite() {
+    case "$1" in
+        display_*) return 1 ;; # a person must look at the panel
+        *usb*) return 1 ;;     # st-flash, not probe-rs: make usb-test
+    esac
+    [[ " $EXPLICIT_ONLY " != *" $1 "* ]]
+}
+
+suite_examples() {
+    example_names | while read -r name; do
+        if is_suite "$name"; then echo "$name"; fi
+    done
+}
+
+suite_timeout() {
+    case "$1" in
+        test_sdram) echo 60 ;;
+        test_touch) echo 30 ;;
+        hw_diag) echo 180 ;;
+        *) echo "$TIMEOUT_DEFAULT" ;;
+    esac
+}
 
 CHIP="STM32F469NIHx"
 PROBE_PROTOCOL="Swd"
@@ -234,24 +274,16 @@ run_all() {
         exit 2
     fi
 
-    local tests=("test_led" "test_sdram" "test_gpio" "test_uart" "test_timers" "test_dma" "test_lcd" "test_touch" "test_all" "hw_diag")
+    local tests=()
+    mapfile -t tests < <(suite_examples)
+    if [ "${#tests[@]}" -eq 0 ]; then
+        echo -e "${RED}ERROR: no suite found among the crate's examples${NC}"
+        echo "ERROR: no suite found" >> "$REPORT_FILE"
+        exit 2
+    fi
 
     for test in "${tests[@]}"; do
-        local timeout=$TIMEOUT_DEFAULT
-        case "$test" in
-            test_sdram) timeout=60 ;;
-            test_lcd)   timeout=120 ;;
-            test_gpio)  timeout=30 ;;
-            test_led)   timeout=30 ;;
-            test_uart)  timeout=30 ;;
-            test_timers) timeout=30 ;;
-            test_dma)   timeout=30 ;;
-            test_touch) timeout=30 ;;
-            test_all)   timeout=120 ;;
-            hw_diag)    timeout=180 ;;
-        esac
-
-        flash_and_run "$test" "$timeout" || true
+        flash_and_run "$test" "$(suite_timeout "$test")" || true
         echo ""
     done
 
@@ -312,23 +344,21 @@ if [[ "$TARGET" == "--no-flash" ]]; then
     TARGET="${2:-all}"
 fi
 
+if [[ "$TARGET" == "--list" ]]; then
+    suite_examples
+    exit 0
+fi
+
 if [[ "$TARGET" == "--help" || "$TARGET" == "-h" ]]; then
-    echo "Usage: $0 [test_name|all] [--no-flash]"
+    echo "Usage: $0 [test_name|all|--list] [--no-flash]"
     echo ""
-    echo "Available tests (run via probe-rs + RTT):"
-    echo "  test_led         - LED on/off, toggle, patterns"
-    echo "  test_sdram       - Fast SDRAM spot-checks (~10s)"
-    echo "  test_sdram_full  - Exhaustive SDRAM tests, all 16MB (~3-5min)"
-    echo "  test_gpio        - PA0 button input, GPIO output echo"
-    echo "  test_uart        - USART1 TX byte, formatted output"
-    echo "  test_timers      - TIM2/TIM3 delays, PWM, cancel"
-    echo "  test_dma         - DMA2 memory-to-memory transfers + timing"
-    echo "  test_touch       - FT6X06 I2C init, chip ID, touch read"
-    echo "  test_lcd         - DSI LCD init, color fills, gradient, stability"
-    echo "  test_usb         - USB CDC init, echo (needs host, uses RTT)"
-    echo "  test_all         - All non-USB tests in one flash (~60s, 44 tests)"
-    echo "  hw_diag          - On-screen diagnostics with embedded-graphics"
-    echo "  all              - Run all probe-rs tests above"
+    echo "Suites that \`all\` runs (probe-rs + RTT), read from cargo — every example that is"
+    echo "not a display_ (a person must look), not usb (st-flash), not explicit-only:"
+    suite_examples | sed 's/^/  /'
+    echo ""
+    echo "Explicit-only:"
+    echo "  test_soak            - SDRAM soak, hours (stop it by hand)"
+    echo "  display_*            - need a person at the panel"
     echo ""
     echo "USB standalone test (NO probe-rs, no RTT):"
     echo "  ./scripts/usb_test.sh [duration_seconds]"
@@ -353,27 +383,12 @@ else
         echo ""
     } > "$REPORT_FILE"
 
-    case "$TARGET" in
-        test_led|test_sdram|test_lcd|test_gpio|test_sdram_full|test_uart|test_timers|test_dma|test_usb|test_all|test_touch|hw_diag)
-            timeout=$TIMEOUT_DEFAULT
-            [[ "$TARGET" == "test_sdram" ]] && timeout=60
-            [[ "$TARGET" == "test_sdram_full" ]] && timeout=600
-            [[ "$TARGET" == "test_lcd" ]] && timeout=120
-            [[ "$TARGET" == "test_gpio" ]] && timeout=30
-            [[ "$TARGET" == "test_uart" ]] && timeout=30
-            [[ "$TARGET" == "test_timers" ]] && timeout=30
-            [[ "$TARGET" == "test_dma" ]] && timeout=30
-            [[ "$TARGET" == "test_usb" ]] && timeout=30
-            [[ "$TARGET" == "test_all" ]] && timeout=120
-            [[ "$TARGET" == "test_touch" ]] && timeout=30
-            [[ "$TARGET" == "hw_diag" ]] && timeout=180
-            flash_and_run "$TARGET" "$timeout"
-            ;;
-        *)
-            echo -e "${RED}Unknown test: ${TARGET}${NC}"
-            echo "Available: test_led, test_sdram, test_sdram_full, test_gpio, test_uart, test_timers, test_dma, test_usb, test_lcd, test_touch, test_all, hw_diag, all"
-            echo "USB standalone: ./scripts/usb_test.sh"
-            exit 1
-            ;;
-    esac
+    if ! example_names | grep -qx -- "$TARGET"; then
+        echo -e "${RED}Unknown example: ${TARGET}${NC}"
+        echo "The crate declares:"
+        example_names | sed 's/^/  /'
+        echo "USB standalone: make usb-test"
+        exit 1
+    fi
+    flash_and_run "$TARGET" "$(suite_timeout "$TARGET")"
 fi

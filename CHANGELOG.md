@@ -5,7 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.4.0] - 2026-04-12
+## [Unreleased]
+
+### Fixed
+
+- CI and `make check` work on `main` again. Both built examples from a hand-kept
+  list that named fifteen examples which no longer exist (`defmt_hse_test`,
+  `defmt_smoke`, `display_touch`, `fmc_sdram_test`, `gpio_hal_blinky`,
+  `sdio_raw_test`, `test_all`, `test_dma`, `test_gpio`, `test_lcd`, `test_led`,
+  `test_sdram_full`, `test_timers`, `test_uart`, `usb_cdc_serial` — counted from
+  the old files against what cargo declares). CI had been red on `main` since
+  2026-08-06 and `make check` failed at its first example. Neither keeps a list
+  now: `scripts/build-examples.sh` builds every example cargo declares, in a
+  configuration that satisfies it (`--examples` with default features, then with
+  `--all-features`).
+- `run_tests.sh` reads its suites from cargo instead of a list that named suites
+  which no longer exist. `all` runs every example that is not a `display_*`, not
+  usb, not explicit-only (`--list` prints them: `hw_diag`, `test_sdram`,
+  `test_touch`); an unknown name says what the crate declares; a run that
+  executed no suite exits 2. **Checked by parse, `--list` and `--help` only — not
+  on a board.**
+
+### Changed
+
+- `nt35510` is pinned at the tag `v0.2.1` (`49a372c`) — the one rev of that crate
+  the fleet pins; the embassy BSP has it too. It was `263d8e4` (0.2.0). The two
+  commits between only add power and diagnostics helpers and make `read_id`
+  public.
+
 ### Added
 - DisplayOrientation support with landscape LTDC timing
 - TouchError enum for touch driver (replaces Result<T, ()>)

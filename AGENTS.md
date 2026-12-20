@@ -10,7 +10,7 @@ This BSP is actively developed and tested. An Embassy async version exists at `e
 
 | Commit | Notes |
 |--------|-------|
-| `e9b96f8` (main HEAD) | HAL bump 05d999d, step logging, hw_diag chip ID fix, hw_diag device verified 24/24 |
+| `e9b96f8` (main until 2026-04) | HAL bump 05d999d, step logging, hw_diag chip ID fix, hw_diag device verified 24/24 |
 | `93bbf39` | HAL bump 05d999d, init_panel/init_display_full step logging |
 | `85c50eb` | BoardHint::Auto + probe_board_revision() I2C detection |
 | `d12977e` | Comprehensive audit: bugs, docs, code quality, metadata |
@@ -116,26 +116,36 @@ These patterns recur across Amperstrand STM32F469 projects (gm65-scanner, micron
 
 Tests that require the STM32F469I-DISCO board connected via ST-Link.
 
-### Quick re-verification (~2 min)
+### Quick re-verification
 ```bash
-./run_tests.sh all
+./run_tests.sh all        # the suites, read from cargo: ./run_tests.sh --list
 ```
-Runs: test_led, test_sdram, test_gpio, test_uart, test_timers, test_dma, test_lcd, test_touch, test_all, hw_diag (10 suites, ~137 tests).
+As of 2026-12-20 the suites are `test_sdram`, `test_touch` and `hw_diag`. Until
+that day this page, `run_tests.sh`, the Makefile and `ci.yml` each kept a list of
+examples, and each named suites that no longer exist (`test_led`, `test_gpio`,
+`test_uart`, `test_timers`, `test_dma`, `test_lcd`, `test_all`, `test_sdram_full`,
+`defmt_hse_test`): `all` could not run past its first suite, and CI was red on
+`main` from 2026-08-06. No list is kept any more. `scripts/build-examples.sh`
+builds every example cargo declares, each in a configuration that satisfies it
+(the Makefile and ci.yml call it); `run_tests.sh` takes its suites from cargo —
+every example that is not a `display_*` (a person must look), not usb
+(st-flash), not explicit-only.
 
-### Explicit-only tests (not in `run_tests.sh all`)
+### Not run by `all`
 
-| Test | Command | Duration | What it verifies |
+| Example | Command | Duration | What it verifies |
 |------|---------|----------|-----------------|
-| `test_sdram_full` | `./run_tests.sh test_sdram_full` | ~3-5 min | Exhaustive 16MB SDRAM: walking bits, March C, multi-pass random |
-| `test_soak` | `./run_tests.sh test_soak` | Hours (kill manually) | Continuous rotating patterns + bit fade (DRAM retention) on full 16MB |
-| `test_usb_standalone` | `st-flash write target/.../test_usb_standalone.bin 0x08000000` | ~30s | USB CDC echo — requires st-flash + USB cable, NOT probe-rs (breaks USB timing) |
+| `test_soak` | `./run_tests.sh test_soak` | hours (stop by hand) | Continuous rotating patterns + bit fade (DRAM retention) on the full 16MB |
+| `test_usb_standalone`, `usb_minimal` | `make usb-test` (st-flash; never probe-rs) | ~30s | USB CDC echo |
+| `display_*` | `probe-rs run --chip STM32F469NIHx --example display_touch_rgb565 --features framebuffer,touch` | a person's eyes | the panel, the touch |
 
 ### Post-change verification triggers
-- After HAL fork bump: `./run_tests.sh all` (full re-verify)
-- After lcd.rs changes: `./run_tests.sh test_lcd test_all hw_diag`
-- After touch.rs changes: `./run_tests.sh test_touch test_all hw_diag`
-- After sdram.rs changes: `./run_tests.sh test_sdram test_all hw_diag`
+- After a HAL fork bump or a dependency bump: `make check`, then `./run_tests.sh all`
+- After lcd.rs changes: `./run_tests.sh hw_diag`, then the `display_*` examples with a person at the panel
+- After touch.rs changes: `./run_tests.sh test_touch hw_diag`
+- After sdram.rs changes: `./run_tests.sh test_sdram`
 - After any src/ change: `make check` first (software-only), then `./run_tests.sh all`
+- A run that executed no suite exits 2 and says so.
 
 ### USB testing procedure
 1. Build: `cargo build --release --example test_usb_standalone --target thumbv7em-none-eabihf`
