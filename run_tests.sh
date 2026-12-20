@@ -7,6 +7,11 @@
 #               probe-rs: make usb-test), not explicit-only (test_soak)
 #   --list:     print the suites and exit
 #   --no-flash: skip flashing (useful for re-running with already-flashed firmware)
+#   PROBE_SERIAL=<serial> when the host has more than one debug probe: without it the runner
+#               refuses rather than guesses which board to flash. The serial is the one
+#               `probe-rs list` shows (066FFF505567494867224125 is the F469 on
+#               ai-legion-small); the runner looks it up there and passes probe-rs the
+#               selector it documents, VID:PID:Serial.
 #
 # Requirements: probe-rs, cargo, an ARM target installed
 
@@ -69,6 +74,52 @@ for line in sys.stdin:
         break' "$2"
 }
 
+# Exactly one probe must be in view, or the one to use must be named. Never a guess:
+# two probes on a host are two boards, and one of them is somebody else's. A named
+# probe is looked up in the list — the list is where its VID:PID comes from — and
+# `--probe` gets the selector probe-rs documents, VID:PID:Serial (what the embassy
+# BSP's bench wrapper builds too, and what ran on this board).
+check_probe() {
+    local listed
+    listed=$(probe-rs list 2>/dev/null)
+    if ! grep -qi "stm32\|probe" <<<"$listed"; then
+        echo -e "${RED}ERROR: No debug probe detected${NC}"
+        echo "Connect an ST-Link or J-Link probe and try again." >> "$REPORT_FILE"
+        exit 2
+    fi
+    if [ -z "$PROBE_SERIAL" ]; then
+        if [ "$(grep -c '^\[[0-9]*\]:' <<<"$listed")" -gt 1 ]; then
+            echo -e "${RED}ERROR: more than one debug probe on this host, and PROBE_SERIAL is not set${NC}"
+            sed 's/^/  /' <<<"$listed"
+            echo "Set PROBE_SERIAL=<serial> to the probe of the board under test. Nothing was flashed."
+            echo "ERROR: probe not named" >> "$REPORT_FILE"
+            exit 2
+        fi
+        return
+    fi
+    local line vidpid
+    # `|| true`: a grep that finds nothing is a non-zero pipeline, and under pipefail and
+    # set -e that would end the run here, before it says why.
+    line=$(grep -F -- "$PROBE_SERIAL" <<<"$listed" | head -1 || true)
+    if [ -z "$line" ]; then
+        echo -e "${RED}ERROR: PROBE_SERIAL=${PROBE_SERIAL} matches no probe on this host${NC}"
+        sed 's/^/  /' <<<"$listed"
+        echo "Nothing was flashed."
+        echo "ERROR: probe not found" >> "$REPORT_FILE"
+        exit 2
+    fi
+    vidpid=$(grep -oE '[0-9a-fA-F]{4}:[0-9a-fA-F]{4}' <<<"$line" | head -1 || true)
+    if [ -z "$vidpid" ]; then
+        echo -e "${RED}ERROR: could not read the probe's VID:PID from its line in the list${NC}"
+        echo "  ${line}"
+        echo "Nothing was flashed."
+        echo "ERROR: probe selector" >> "$REPORT_FILE"
+        exit 2
+    fi
+    probe_args=(--probe "${vidpid}:${PROBE_SERIAL}")
+    export PROBE_RS_PROBE="${vidpid}:${PROBE_SERIAL}"
+}
+
 is_suite() {
     case "$1" in
         display_*) return 1 ;; # a person must look at the panel
@@ -96,6 +147,8 @@ suite_timeout() {
 
 CHIP="STM32F469NIHx"
 PROBE_PROTOCOL="Swd"
+PROBE_SERIAL="${PROBE_SERIAL:-}" # the serial `probe-rs list` shows; the selector is built from the list
+probe_args=()
 TIMEOUT_DEFAULT=120
 RTT_TIMEOUT=90
 
@@ -156,9 +209,9 @@ flash_and_run() {
     local exit_code=0
 
     if $unlimited; then
-        probe-rs run --chip "$CHIP" --protocol "$PROBE_PROTOCOL" "$elf_path" > "$log_file" 2>&1 &
+        probe-rs run "${probe_args[@]}" --chip "$CHIP" --protocol "$PROBE_PROTOCOL" "$elf_path" > "$log_file" 2>&1 &
     else
-        timeout "${timeout}" probe-rs run \
+        timeout "${timeout}" probe-rs run "${probe_args[@]}" \
             --chip "$CHIP" \
             --protocol "$PROBE_PROTOCOL" \
             "$elf_path" \
@@ -178,18 +231,21 @@ flash_and_run() {
         fi
         # Check if tests finished (look for SUMMARY or ALL TESTS line)
         if grep -q "SUMMARY:\|ALL TESTS PASSED\|FAILED:" "$log_file" 2>/dev/null; then
-            # Give it a moment for final output
+            # Give it a moment for final output; a suite that has ended by itself
+            # makes `kill` fail and `wait` return its status — not an error of the run.
             sleep 1
-            kill "$pid" 2>/dev/null
-            wait "$pid" 2>/dev/null
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
             break
         fi
     done
 
-    # Ensure process is dead
-    kill "$pid" 2>/dev/null
-    wait "$pid" 2>/dev/null
-    exit_code=$?
+    # Ensure the process is dead. A suite that ended by itself makes `kill` fail and
+    # `wait` return its status; neither is an error of the run (under `set -e` both
+    # ended a single-suite run silently, with no result and no report).
+    kill "$pid" 2>/dev/null || true
+    exit_code=0
+    wait "$pid" 2>/dev/null || exit_code=$?
     CHILD_PID=""
     parse_results "$example" "$log_file" "$exit_code"
 
@@ -260,6 +316,22 @@ parse_results() {
         fi
     fi
 
+    # A suite passes only if it ran, and only if it finished: every suite ends with its
+    # SUMMARY (or ALL TESTS PASSED). Without it, probe-rs never got to the tests — no
+    # target, a probe that could not open, a run that said nothing — or lost them on the
+    # way, after some passes. Neither is a pass, whatever a count of zero failures says
+    # (the reviews of #36). The exit code travels with the reason.
+    if ! grep -q 'SUMMARY:\|ALL TESTS PASSED' "$log_file" 2>/dev/null; then
+        if [ "$total" -eq 0 ]; then
+            test_failures="${test_failures}  - NO RESULT: no test line and no SUMMARY in the output (exit code ${exit_code})\n"
+        else
+            test_failures="${test_failures}  - INCOMPLETE: the run ended before its summary — ${passed} passed, ${failed} failed seen (exit code ${exit_code})\n"
+        fi
+        if [ "$failed" -eq 0 ]; then
+            failed=1
+        fi
+    fi
+
     TOTAL_SUITES=$((TOTAL_SUITES + 1))
 
     echo ""
@@ -320,11 +392,7 @@ run_all() {
     } > "$REPORT_FILE"
 
     # Check probe
-    if ! probe-rs list 2>/dev/null | grep -qi "stm32\|probe"; then
-        echo -e "${RED}ERROR: No debug probe detected${NC}"
-        echo "Connect an ST-Link or J-Link probe and try again." >> "$REPORT_FILE"
-        exit 2
-    fi
+    check_probe
 
     local tests=()
     mapfile -t tests < <(suite_examples)
@@ -420,6 +488,8 @@ if [[ "$TARGET" == "--help" || "$TARGET" == "-h" ]]; then
     echo ""
     echo "Options:"
     echo "  --no-flash  Skip flashing (re-run already-flashed firmware)"
+    echo "  PROBE_SERIAL=<serial>  when the host has more than one probe (the runner refuses to guess);"
+    echo "                          the serial as probe-rs list shows it"
     echo ""
     echo "Results are saved to test-results/"
     exit 0
@@ -456,5 +526,11 @@ else
             exit 1
             ;;
     esac
+    check_probe
     flash_and_run "$TARGET" "$(suite_timeout "$TARGET")"
+    # The exit code says what the run said: a suite that failed — or produced no result —
+    # is a failed run (it exited 0 here, whatever the result).
+    if [ "$TOTAL_FAILED" -gt 0 ]; then
+        exit 1
+    fi
 fi

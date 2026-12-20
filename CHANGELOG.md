@@ -33,6 +33,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   good build as "ELF not found". **Checked by parse, `shellcheck`, `--list`,
   `--help`, the refusals and a build only — not on a board.**
 
+- The runner names its probe. With more than one debug probe on the host and
+  no `PROBE_SERIAL`, it refuses — printing `probe-rs list` — instead of
+  guessing which board to flash (the bench host has the F469's ST-Link and
+  an ESP JTAG on it). A named serial is looked up in the list — the list is
+  where its VID:PID comes from — and `probe-rs` gets the selector it
+  documents, `VID:PID:Serial`, as `--probe` and as `PROBE_RS_PROBE`; a
+  serial that matches no probe refuses.
+- A single-suite run no longer ends silently when the suite has already
+  finished by itself: the `kill` that reaps `probe-rs` failed under
+  `set -e`, and the run exited 1 with no result and no report. (`all` was
+  not affected: its calls are guarded.)
+- A suite passes only if it ran, and only if it finished. No test line and
+  no `SUMMARY` — a target that could not be connected, a probe that could
+  not open, a run that said nothing — is `NO RESULT`; a run that stopped
+  before its summary, after some passes (the probe lost on the way), is
+  `INCOMPLETE`. Both are failures, whatever a count of zero failed tests
+  says. Every suite ends with its `SUMMARY`; the soak, which never
+  summarises, therefore reads as unfinished however it ends other than by
+  a stop by hand — as it should.
+- A single-suite run exits 1 when its suite failed; it exited 0 whatever
+  the result.
+  All found with a fake `probe-rs` first on `PATH`, which shows the
+  refusal, the selector, and the single-suite paths end to end: a real
+  result passes, a probe that fails before any test fails with its exit
+  code, a silent probe fails.
+
 ### Changed
 
 - `nt35510` is pinned at the tag `v0.2.1` (`49a372c`) — the one rev of that crate
