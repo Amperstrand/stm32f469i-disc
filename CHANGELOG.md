@@ -76,6 +76,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `stm32f4xx-hal` is pinned at the fork's canonical line (`fc4c83e`): the
+  seven DSI fixes it already had, with upstream `master` merged — a clean
+  merge, and both of this fork's consumers build against it unchanged. On
+  the board (2026-12-21, through this runner): `hw_diag` 24/24, `test_sdram`
+  10/10, `test_touch` 5/5, and the USB test 5 of 5. `restore_pllsai_dividers`
+  stays, and its comment says why on both lines: on the old one it repaired
+  what `DisplayController::new()` clobbered; on this one the HAL writes only
+  N and R, so it is where P and Q are set.
 - `nt35510` is pinned at the tag `v0.2.1` (`49a372c`) — the one rev of that crate
   the fleet pins; the embassy BSP has it too. It was `263d8e4` (0.2.0). The two
   commits between only add power and diagnostics helpers and make `read_id`
