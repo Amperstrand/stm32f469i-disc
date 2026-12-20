@@ -43,9 +43,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A single-suite run no longer ends silently when the suite has already
   finished by itself: the `kill` that reaps `probe-rs` failed under
   `set -e`, and the run exited 1 with no result and no report. (`all` was
-  not affected: its calls are guarded.) Found with a fake `probe-rs` first
-  on `PATH`; the same fake shows the refusal, the `--probe` argument and
-  three single suites end to end.
+  not affected: its calls are guarded.)
+- A suite passes only if it ran: no test line and no `SUMMARY` in the
+  output — a target that could not be connected, a probe that could not
+  open, a run that said nothing — is `NO RESULT`, and a failure, whatever a
+  count of zero failed tests says.
+- A single-suite run exits 1 when its suite failed; it exited 0 whatever
+  the result.
+  All found with a fake `probe-rs` first on `PATH`, which shows the
+  refusal, the selector, and the single-suite paths end to end: a real
+  result passes, a probe that fails before any test fails with its exit
+  code, a silent probe fails.
 
 ### Changed
 

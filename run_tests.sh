@@ -316,6 +316,14 @@ parse_results() {
         fi
     fi
 
+    # A suite passes only if it ran. No test line and no SUMMARY means probe-rs never
+    # got to the tests — no target, a flash that failed, a probe that could not open —
+    # and that is not a pass, whatever a count of zero failures says (the review of #36).
+    if [ "$total" -eq 0 ]; then
+        failed=1
+        test_failures="${test_failures}  - NO RESULT: no test line and no SUMMARY in the output (exit code ${exit_code})\n"
+    fi
+
     TOTAL_SUITES=$((TOTAL_SUITES + 1))
 
     echo ""
@@ -512,4 +520,9 @@ else
     esac
     check_probe
     flash_and_run "$TARGET" "$(suite_timeout "$TARGET")"
+    # The exit code says what the run said: a suite that failed — or produced no result —
+    # is a failed run (it exited 0 here, whatever the result).
+    if [ "$TOTAL_FAILED" -gt 0 ]; then
+        exit 1
+    fi
 fi
