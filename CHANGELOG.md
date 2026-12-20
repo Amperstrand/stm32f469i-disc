@@ -59,6 +59,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   result passes, a probe that fails before any test fails with its exit
   code, a silent probe fails.
 
+- `scripts/usb_test.sh` reads its ELF's path from cargo's own message, as the
+  runner does; it guessed under `./target`, and under a target-dir set
+  elsewhere (the bench host's) the USB test stopped at "No such file" after a
+  good build — the third copy of the same guess in this repository.
+- `test_usb_standalone` answers `PING` with `PONG`. It compared the packet
+  as read against `"PING\r"`, `"PING\n"` and `"PING"` — never `"PING\r\n"`,
+  which pyserial and every terminal send as one packet — so the command fell
+  to the echo, and on the board 2026-12-21 `PING` got no `PONG` 10 times of
+  10 (the tests that passed had passed on the echo). The line ending is
+  taken off now, whichever it was; `STATS` and `BYE` the same way.
+
 ### Changed
 
 - `nt35510` is pinned at the tag `v0.2.1` (`49a372c`) — the one rev of that crate

@@ -46,6 +46,18 @@ fn write_str(serial: &mut usbd_serial::SerialPort<UsbBus<USB>>, s: &[u8]) {
     let _ = serial.write(s);
 }
 
+/// The command in a packet, with its line ending taken off — `\r\n`, `\r` or `\n`,
+/// whichever the sender used. pyserial and every terminal send "PING\r\n" as one packet;
+/// compared raw, it matched none of the three forms, fell to the echo, and PING never got
+/// its PONG (on the board, 2026-12-21: 10 of 10).
+fn trim_line_ending(data: &[u8]) -> &[u8] {
+    let mut end = data.len();
+    while end > 0 && (data[end - 1] == b'\r' || data[end - 1] == b'\n') {
+        end -= 1;
+    }
+    &data[..end]
+}
+
 fn write_ok(serial: &mut usbd_serial::SerialPort<UsbBus<USB>>) {
     PASS_COUNT.fetch_add(1, Ordering::Relaxed);
     write_str(serial, b"PASS\r\n");
@@ -113,7 +125,8 @@ fn main() -> ! {
 
                 if phase == 0 {
                     // Phase 0: Interactive test commands
-                    if data == b"PING\r" || data == b"PING\n" || data == b"PING" {
+                    let line = trim_line_ending(data);
+                    if line == b"PING" {
                         let c = ECHO_COUNT.load(Ordering::Relaxed);
                         write_str(&mut serial, b"PONG ");
                         // Write number as ASCII
@@ -132,7 +145,7 @@ fn main() -> ! {
                         }
                         write_str(&mut serial, &buf[pos..]);
                         write_str(&mut serial, b"\r\n");
-                    } else if data == b"STATS\r" || data == b"STATS\n" || data == b"STATS" {
+                    } else if line == b"STATS" {
                         write_str(&mut serial, b"USB Standalone Test Active\r\n");
                         let passed = PASS_COUNT.load(Ordering::Relaxed);
                         let failed = FAIL_COUNT.load(Ordering::Relaxed);
@@ -146,7 +159,7 @@ fn main() -> ! {
                         write_str(&mut serial, b" Polls: ");
                         write_dec(&mut serial, poll_count);
                         write_str(&mut serial, b"\r\n");
-                    } else if data == b"BYE\r" || data == b"BYE\n" || data == b"BYE" {
+                    } else if line == b"BYE" {
                         write_str(&mut serial, b"=== USB Test Summary ===\r\n");
                         write_str(&mut serial, b"Echo exchanges: ");
                         write_dec(&mut serial, ECHO_COUNT.load(Ordering::Relaxed));
