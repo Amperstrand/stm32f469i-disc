@@ -139,6 +139,13 @@ every example that is not a `display_*` (a person must look), not usb
 | `test_usb_standalone`, `usb_minimal` | `make usb-test` (st-flash; never probe-rs) | ~30s | USB CDC echo |
 | `display_*` | `probe-rs run --chip STM32F469NIHx --example display_touch_rgb565 --features framebuffer,touch` | a person's eyes | the panel, the touch |
 
+On a host with more than one debug probe (the bench host has the F469's
+ST-Link and an ESP JTAG), `PROBE_SERIAL=066FFF505567494867224125 ./run_tests.sh …`
+— without it the runner refuses and prints `probe-rs list`, rather than
+guess which board to flash. On the shared bench the place is held first:
+`conwrt-bench`'s `tools/bench_take.py -p f469-specter-film --as
+'stm32f469i-disc#<issue>~est=<m>~<purpose>' -- ./run_tests.sh …`.
+
 ### Post-change verification triggers
 - After a HAL fork bump or a dependency bump: `make check`, then `./run_tests.sh all`
 - After lcd.rs changes: `./run_tests.sh hw_diag`, then the `display_*` examples with a person at the panel

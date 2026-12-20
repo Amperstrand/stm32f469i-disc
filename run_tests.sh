@@ -7,6 +7,10 @@
 #               probe-rs: make usb-test), not explicit-only (test_soak)
 #   --list:     print the suites and exit
 #   --no-flash: skip flashing (useful for re-running with already-flashed firmware)
+#   PROBE_SERIAL=<serial> when the host has more than one debug probe: without it the runner
+#               refuses rather than guesses which board to flash (PROBE_SERIAL=066FFF505567494867224125
+#               is the F469 on ai-legion-small; the embassy BSP's bench wrapper resolves it
+#               from the board's place)
 #
 # Requirements: probe-rs, cargo, an ARM target installed
 
@@ -69,6 +73,25 @@ for line in sys.stdin:
         break' "$2"
 }
 
+# Exactly one probe must be in view, or the one to use must be named. Never a guess:
+# two probes on a host are two boards, and one of them is somebody else's.
+check_probe() {
+    local listed
+    listed=$(probe-rs list 2>/dev/null)
+    if ! grep -qi "stm32\|probe" <<<"$listed"; then
+        echo -e "${RED}ERROR: No debug probe detected${NC}"
+        echo "Connect an ST-Link or J-Link probe and try again." >> "$REPORT_FILE"
+        exit 2
+    fi
+    if [ -z "$PROBE_SERIAL" ] && [ "$(grep -c '^\[[0-9]*\]:' <<<"$listed")" -gt 1 ]; then
+        echo -e "${RED}ERROR: more than one debug probe on this host, and PROBE_SERIAL is not set${NC}"
+        sed 's/^/  /' <<<"$listed"
+        echo "Set PROBE_SERIAL=<serial> to the probe of the board under test. Nothing was flashed."
+        echo "ERROR: probe not named" >> "$REPORT_FILE"
+        exit 2
+    fi
+}
+
 is_suite() {
     case "$1" in
         display_*) return 1 ;; # a person must look at the panel
@@ -96,6 +119,9 @@ suite_timeout() {
 
 CHIP="STM32F469NIHx"
 PROBE_PROTOCOL="Swd"
+PROBE_SERIAL="${PROBE_SERIAL:-}"
+probe_args=()
+[ -n "$PROBE_SERIAL" ] && probe_args=(--probe "$PROBE_SERIAL")
 TIMEOUT_DEFAULT=120
 RTT_TIMEOUT=90
 
@@ -156,9 +182,9 @@ flash_and_run() {
     local exit_code=0
 
     if $unlimited; then
-        probe-rs run --chip "$CHIP" --protocol "$PROBE_PROTOCOL" "$elf_path" > "$log_file" 2>&1 &
+        probe-rs run "${probe_args[@]}" --chip "$CHIP" --protocol "$PROBE_PROTOCOL" "$elf_path" > "$log_file" 2>&1 &
     else
-        timeout "${timeout}" probe-rs run \
+        timeout "${timeout}" probe-rs run "${probe_args[@]}" \
             --chip "$CHIP" \
             --protocol "$PROBE_PROTOCOL" \
             "$elf_path" \
@@ -178,18 +204,21 @@ flash_and_run() {
         fi
         # Check if tests finished (look for SUMMARY or ALL TESTS line)
         if grep -q "SUMMARY:\|ALL TESTS PASSED\|FAILED:" "$log_file" 2>/dev/null; then
-            # Give it a moment for final output
+            # Give it a moment for final output; a suite that has ended by itself
+            # makes `kill` fail and `wait` return its status — not an error of the run.
             sleep 1
-            kill "$pid" 2>/dev/null
-            wait "$pid" 2>/dev/null
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
             break
         fi
     done
 
-    # Ensure process is dead
-    kill "$pid" 2>/dev/null
-    wait "$pid" 2>/dev/null
-    exit_code=$?
+    # Ensure the process is dead. A suite that ended by itself makes `kill` fail and
+    # `wait` return its status; neither is an error of the run (under `set -e` both
+    # ended a single-suite run silently, with no result and no report).
+    kill "$pid" 2>/dev/null || true
+    exit_code=0
+    wait "$pid" 2>/dev/null || exit_code=$?
     CHILD_PID=""
     parse_results "$example" "$log_file" "$exit_code"
 
@@ -320,11 +349,7 @@ run_all() {
     } > "$REPORT_FILE"
 
     # Check probe
-    if ! probe-rs list 2>/dev/null | grep -qi "stm32\|probe"; then
-        echo -e "${RED}ERROR: No debug probe detected${NC}"
-        echo "Connect an ST-Link or J-Link probe and try again." >> "$REPORT_FILE"
-        exit 2
-    fi
+    check_probe
 
     local tests=()
     mapfile -t tests < <(suite_examples)
@@ -420,6 +445,7 @@ if [[ "$TARGET" == "--help" || "$TARGET" == "-h" ]]; then
     echo ""
     echo "Options:"
     echo "  --no-flash  Skip flashing (re-run already-flashed firmware)"
+    echo "  PROBE_SERIAL=<serial>  when the host has more than one probe (the runner refuses to guess)"
     echo ""
     echo "Results are saved to test-results/"
     exit 0
@@ -456,5 +482,6 @@ else
             exit 1
             ;;
     esac
+    check_probe
     flash_and_run "$TARGET" "$(suite_timeout "$TARGET")"
 fi

@@ -33,6 +33,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   good build as "ELF not found". **Checked by parse, `shellcheck`, `--list`,
   `--help`, the refusals and a build only — not on a board.**
 
+- The runner names its probe. With more than one debug probe on the host and
+  no `PROBE_SERIAL`, it refuses — printing `probe-rs list` — instead of
+  guessing which board to flash (the bench host has the F469's ST-Link and
+  an ESP JTAG on it); with `PROBE_SERIAL` it passes `--probe`.
+- A single-suite run no longer ends silently when the suite has already
+  finished by itself: the `kill` that reaps `probe-rs` failed under
+  `set -e`, and the run exited 1 with no result and no report. (`all` was
+  not affected: its calls are guarded.) Found with a fake `probe-rs` first
+  on `PATH`; the same fake shows the refusal, the `--probe` argument and
+  three single suites end to end.
+
 ### Changed
 
 - `nt35510` is pinned at the tag `v0.2.1` (`49a372c`) — the one rev of that crate
