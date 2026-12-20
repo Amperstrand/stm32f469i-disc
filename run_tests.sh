@@ -316,12 +316,20 @@ parse_results() {
         fi
     fi
 
-    # A suite passes only if it ran. No test line and no SUMMARY means probe-rs never
-    # got to the tests — no target, a flash that failed, a probe that could not open —
-    # and that is not a pass, whatever a count of zero failures says (the review of #36).
-    if [ "$total" -eq 0 ]; then
-        failed=1
-        test_failures="${test_failures}  - NO RESULT: no test line and no SUMMARY in the output (exit code ${exit_code})\n"
+    # A suite passes only if it ran, and only if it finished: every suite ends with its
+    # SUMMARY (or ALL TESTS PASSED). Without it, probe-rs never got to the tests — no
+    # target, a probe that could not open, a run that said nothing — or lost them on the
+    # way, after some passes. Neither is a pass, whatever a count of zero failures says
+    # (the reviews of #36). The exit code travels with the reason.
+    if ! grep -q 'SUMMARY:\|ALL TESTS PASSED' "$log_file" 2>/dev/null; then
+        if [ "$total" -eq 0 ]; then
+            test_failures="${test_failures}  - NO RESULT: no test line and no SUMMARY in the output (exit code ${exit_code})\n"
+        else
+            test_failures="${test_failures}  - INCOMPLETE: the run ended before its summary — ${passed} passed, ${failed} failed seen (exit code ${exit_code})\n"
+        fi
+        if [ "$failed" -eq 0 ]; then
+            failed=1
+        fi
     fi
 
     TOTAL_SUITES=$((TOTAL_SUITES + 1))

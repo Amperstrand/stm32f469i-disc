@@ -44,10 +44,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   finished by itself: the `kill` that reaps `probe-rs` failed under
   `set -e`, and the run exited 1 with no result and no report. (`all` was
   not affected: its calls are guarded.)
-- A suite passes only if it ran: no test line and no `SUMMARY` in the
-  output — a target that could not be connected, a probe that could not
-  open, a run that said nothing — is `NO RESULT`, and a failure, whatever a
-  count of zero failed tests says.
+- A suite passes only if it ran, and only if it finished. No test line and
+  no `SUMMARY` — a target that could not be connected, a probe that could
+  not open, a run that said nothing — is `NO RESULT`; a run that stopped
+  before its summary, after some passes (the probe lost on the way), is
+  `INCOMPLETE`. Both are failures, whatever a count of zero failed tests
+  says. Every suite ends with its `SUMMARY`; the soak, which never
+  summarises, therefore reads as unfinished however it ends other than by
+  a stop by hand — as it should.
 - A single-suite run exits 1 when its suite failed; it exited 0 whatever
   the result.
   All found with a fake `probe-rs` first on `PATH`, which shows the
