@@ -12,6 +12,20 @@
 
 set -euo pipefail
 
+# A run stopped by hand must not leave its probe-rs child holding the probe. Bash starts a
+# background command with SIGINT ignored, so the child outlives a Ctrl-C unless it is
+# killed here on the way out (the review of PR #35, on the no-time-limit path).
+CHILD_PID=""
+cleanup() {
+    if [ -n "${CHILD_PID}" ]; then
+        kill "${CHILD_PID}" 2>/dev/null
+        wait "${CHILD_PID}" 2>/dev/null
+    fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -151,6 +165,7 @@ flash_and_run() {
             > "$log_file" 2>&1 &
     fi
     local pid=$!
+    CHILD_PID=$pid
 
     # Wait for test to complete or timeout
     local waited=0
@@ -175,6 +190,7 @@ flash_and_run() {
     kill "$pid" 2>/dev/null
     wait "$pid" 2>/dev/null
     exit_code=$?
+    CHILD_PID=""
     parse_results "$example" "$log_file" "$exit_code"
 
     # Brief delay to release USB interface before next test
