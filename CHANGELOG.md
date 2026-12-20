@@ -23,8 +23,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which no longer exist. `all` runs every example that is not a `display_*`, not
   usb, not explicit-only (`--list` prints them: `hw_diag`, `test_sdram`,
   `test_touch`); an unknown name says what the crate declares; a run that
-  executed no suite exits 2. **Checked by parse, `--list` and `--help` only — not
-  on a board.**
+  executed no suite exits 2. Asked for by name, a USB example is refused with the
+  command that is right for it (`make usb-test`: probe-rs breaks USB timing on
+  this board) and a `display_*` example prints its `probe-rs` command with the
+  features cargo says it needs. `test_soak` runs with no time limit, where
+  before every path killed it at 120 s. And the ELF's path is read from cargo's
+  own message: the runner guessed `./target/…`, and a `target-dir` in any
+  config — `~/.cargo/config.toml` on the bench host sets one — made it report a
+  good build as "ELF not found". **Checked by parse, `shellcheck`, `--list`,
+  `--help`, the refusals and a build only — not on a board.**
 
 ### Changed
 

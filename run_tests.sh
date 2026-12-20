@@ -32,6 +32,29 @@ for t in json.load(sys.stdin)["packages"][0]["targets"]:
         print(t["name"])'
 }
 
+# The features an example declares it needs (comma-joined; empty for none).
+example_features() {
+    cargo metadata --format-version 1 --no-deps | python3 -c '
+import json, sys
+for t in json.load(sys.stdin)["packages"][0]["targets"]:
+    if "example" in t["kind"] and t["name"] == sys.argv[1]:
+        print(",".join(t.get("required-features") or []))' "$1"
+}
+
+# The file cargo built for a target of this crate (empty if none), read from cargo's own
+# message: a target-dir set in any config would hide it from a guess under ./target, and
+# on the bench host one is set.
+artifact_path() {
+    cargo build --release --target thumbv7em-none-eabihf --"$1" "$2" --message-format=json-render-diagnostics 2>/dev/null |
+        python3 -c '
+import json, sys
+for line in sys.stdin:
+    m = json.loads(line)
+    if m.get("reason") == "compiler-artifact" and m.get("target", {}).get("name") == sys.argv[1] and m.get("executable"):
+        print(m["executable"])
+        break' "$2"
+}
+
 is_suite() {
     case "$1" in
         display_*) return 1 ;; # a person must look at the panel
@@ -46,8 +69,10 @@ suite_examples() {
     done
 }
 
+# Seconds a suite may run; 0 means no time limit (the soak: stop it by hand).
 suite_timeout() {
     case "$1" in
+        test_soak) echo 0 ;;
         test_sdram) echo 60 ;;
         test_touch) echo 30 ;;
         hw_diag) echo 180 ;;
@@ -75,6 +100,8 @@ SUITE_RESULTS=()
 flash_and_run() {
     local example=$1
     local timeout=${2:-$TIMEOUT_DEFAULT}
+    local unlimited=false
+    [ "$timeout" -eq 0 ] && unlimited=true
     local log_file="${LOG_DIR}/${example}.log"
 
     echo -e "${CYAN}==========================================${NC}"
@@ -94,11 +121,16 @@ flash_and_run() {
     echo -e "${GREEN}Build OK${NC}"
 
     # Flash and capture RTT output
-    echo -e "${YELLOW}Flashing and running ${example} (timeout: ${timeout}s)...${NC}"
+    if $unlimited; then
+        echo -e "${YELLOW}Flashing and running ${example} with no time limit — stop it by hand...${NC}"
+    else
+        echo -e "${YELLOW}Flashing and running ${example} (timeout: ${timeout}s)...${NC}"
+    fi
 
-    local elf_path="target/thumbv7em-none-eabihf/release/examples/${example}"
-    if [ ! -f "$elf_path" ]; then
-        echo -e "${RED}ELF not found: ${elf_path}${NC}"
+    local elf_path
+    elf_path=$(artifact_path example "$example")
+    if [ -z "$elf_path" ] || [ ! -f "$elf_path" ]; then
+        echo -e "${RED}ELF not found for ${example}: cargo did not say where it put it${NC}"
         echo "ELF NOT FOUND: ${elf_path}" >> "$REPORT_FILE"
         SUITE_RESULTS+=("FAIL:${example}")
         TOTAL_SUITES=$((TOTAL_SUITES + 1))
@@ -109,11 +141,15 @@ flash_and_run() {
     local rtt_output
     local exit_code=0
 
-    timeout "${timeout}" probe-rs run \
-        --chip "$CHIP" \
-        --protocol "$PROBE_PROTOCOL" \
-        "$elf_path" \
-        > "$log_file" 2>&1 &
+    if $unlimited; then
+        probe-rs run --chip "$CHIP" --protocol "$PROBE_PROTOCOL" "$elf_path" > "$log_file" 2>&1 &
+    else
+        timeout "${timeout}" probe-rs run \
+            --chip "$CHIP" \
+            --protocol "$PROBE_PROTOCOL" \
+            "$elf_path" \
+            > "$log_file" 2>&1 &
+    fi
     local pid=$!
 
     # Wait for test to complete or timeout
@@ -122,7 +158,7 @@ flash_and_run() {
     while kill -0 "$pid" 2>/dev/null; do
         sleep $poll_interval
         waited=$((waited + poll_interval))
-        if [ "$waited" -ge "$timeout" ]; then
+        if ! $unlimited && [ "$waited" -ge "$timeout" ]; then
             break
         fi
         # Check if tests finished (look for SUMMARY or ALL TESTS line)
@@ -356,9 +392,10 @@ if [[ "$TARGET" == "--help" || "$TARGET" == "-h" ]]; then
     echo "not a display_ (a person must look), not usb (st-flash), not explicit-only:"
     suite_examples | sed 's/^/  /'
     echo ""
-    echo "Explicit-only:"
-    echo "  test_soak            - SDRAM soak, hours (stop it by hand)"
-    echo "  display_*            - need a person at the panel"
+    echo "By name only:"
+    echo "  test_soak            - SDRAM soak, no time limit (stop it by hand)"
+    echo "  display_*            - need a person at the panel; the command is printed when asked for"
+    echo "  usb examples         - never through probe-rs: make usb-test"
     echo ""
     echo "USB standalone test (NO probe-rs, no RTT):"
     echo "  ./scripts/usb_test.sh [duration_seconds]"
@@ -387,8 +424,21 @@ else
         echo -e "${RED}Unknown example: ${TARGET}${NC}"
         echo "The crate declares:"
         example_names | sed 's/^/  /'
-        echo "USB standalone: make usb-test"
         exit 1
     fi
+    # probe-rs breaks USB enumeration on this board, and a display_* example waits for
+    # eyes: neither goes through this runner (the review of PR #35).
+    case "$TARGET" in
+        *usb*)
+            echo -e "${RED}${TARGET} is not run through probe-rs: it breaks USB timing.${NC}"
+            echo "make usb-test   (st-flash, then the USB CDC cable)"
+            exit 1
+            ;;
+        display_*)
+            echo -e "${YELLOW}${TARGET} needs a person at the panel; it is not a suite.${NC}"
+            echo "probe-rs run --chip ${CHIP} --target thumbv7em-none-eabihf --example ${TARGET} --features $(example_features "$TARGET")"
+            exit 1
+            ;;
+    esac
     flash_and_run "$TARGET" "$(suite_timeout "$TARGET")"
 fi
