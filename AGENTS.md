@@ -21,6 +21,32 @@ This BSP is actively developed and tested. An Embassy async version exists at `e
 
 All testing performed on STM32F469I-Discovery board (B08 revision, NT35510 panel).
 
+### Test Date: 2026-12-21
+
+The repaired runner on the board, nobody at the panel. Three holds on
+`f469-specter-film`, signed `stm32f469i-disc#36~…`, `#37~…`, `#38~…` via
+`conwrt-bench`'s `bench_take.py` under the bench lock, each released on
+exit; `PROBE_SERIAL=066FFF505567494867224125` (the bench host has a second
+probe on it).
+
+| What | HAL `0c5bc3d` | HAL `fc4c83e` (the canonical line, #38) |
+|---|---|---|
+| `./run_tests.sh all` — `hw_diag` | 24/24 | 24/24 |
+| — `test_sdram` | 10/10 | 10/10 |
+| — `test_touch` | 5/5 | 5/5 |
+| `make usb-test` (`test_usb_standalone`: st-flash + the CDC cable) | 5/5 after #37 — 10/10 PINGs, the 64-byte echo, 60,258 echoes in 30 s (2008.6 cmd/s) | 5/5 — 62,002 echoes in 30 s (2066.7 cmd/s) |
+| `./run_tests.sh test_soak`, no time limit, stopped by a terminal-style SIGINT after 4 min | the runner exited and reaped both its children | — |
+
+Found on the board and fixed in the same window: the runner could not name
+its probe on a two-probe host (#36); a suite that had ended by itself, or
+produced no result, or was cut short before its summary read as a pass
+(#36); `usb_test.sh` guessed its ELF path (#37); and `test_usb_standalone`
+never answered `PING` with `PONG` — it compared the packet as read against
+three forms, none of them the `PING\r\n` a host sends — and `STATS`
+answered in two lines where the host reads one (#37).
+
+Not run: the `display_*` examples — a person at the panel.
+
 ### Test Date: 2026-03-30 (post-bugfix re-verification, stm32f4xx-hal 05d999d)
 
 Automated test suite using probe-rs + defmt/RTT. All tests use blocking `stm32f4xx-hal` 0.23.
