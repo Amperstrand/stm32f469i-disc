@@ -125,44 +125,59 @@ Documentation Links
 
 Examples
 --------
-- `gpio_hal_blinky` - Cycle through user LEDs
-- `fmc_sdram_test` - Read/write SDRAM test with pattern verification
-- `display_dsi_lcd` - Rolling gradient animation on DSI display
-- `display_hello_eg` - Text and shapes using embedded-graphics
-- `display_touch` - Touch input with swipe gesture detection
-- `usb_cdc_serial` - USB CDC-ACM virtual serial port echo test
-- `sdio_raw_test` - SD card init and raw block read test (10 MiB at 1 MHz)
-- `sdio_speed_sweep` - **Optional** SD clock speed test; requires `--features sdio-speed-test`
+The list is cargo's. On 2026-04-12 twenty-six examples were consolidated
+into eight, and names an earlier revision of this page listed —
+`gpio_hal_blinky`, `fmc_sdram_test`, `display_touch`, `usb_cdc_serial`,
+`sdio_raw_test`, `sdio_speed_sweep`, and the suites `test_led`, `test_gpio`,
+`test_uart`, `test_timers`, `test_dma`, `test_lcd`, `test_sdram_full`,
+`test_all` — are not examples any more: `./run_tests.sh <name>` answers
+`Unknown example`.
+
+| example | features it needs | what it is |
+|---|---|---|
+| `hw_diag` | — | on-screen hardware diagnostics: a suite (24 checks) |
+| `test_sdram` | — | fast SDRAM spot checks on the 16 MB behind the panel: a suite (10 checks) |
+| `test_touch` | — | the touch controller: a suite (5 checks) |
+| `test_soak` | — | a continuous SDRAM soak: by name only, no time limit |
+| `test_usb_standalone` | — | USB CDC, standalone: `make usb-test`, never through probe-rs |
+| `usb_minimal` | — | a minimal USB CDC-ACM echo example |
+| `display_dsi_lcd` | — | DSI LCD init and one frame: a rolling gradient; a person at the panel |
+| `display_hello_eg` | `framebuffer` | an embedded-graphics draw on the panel |
+| `display_regdump` | `framebuffer` | colour bars with a dump of the display's registers |
+| `display_touch_argb8888` | `framebuffer,touch` | colour bands and a label in ARGB8888; reports each touch over RTT |
+| `display_touch_rgb565` | `framebuffer,touch` | the same in RGB565 |
 
 Building
 --------
-Build all examples:
+Build the library and every example cargo declares, each in a configuration
+that satisfies it (`make build-all`; `make check` adds clippy and doc):
 
 ```bash
 make build-all
 ```
 
-Or build individually:
+Or build one — release, with the features it needs:
 
 ```bash
-cargo build --example gpio_hal_blinky
-cargo build --example fmc_sdram_test
-cargo build --example display_dsi_lcd
-cargo build --example display_hello_eg --features framebuffer
-cargo build --example display_touch
-cargo build --example usb_cdc_serial --features usb_fs
-cargo build --example sdio_raw_test
+cargo build --release --target thumbv7em-none-eabihf --example display_hello_eg --features framebuffer
 ```
 
-Binaries are under `target/thumbv7em-none-eabihf/release/examples/<name>`.
+Binaries are under `target/thumbv7em-none-eabihf/release/examples/<name>`,
+unless a target directory is set in a cargo configuration, as the bench host
+has one: `./run_tests.sh <example>` prints where cargo put the one it built.
 
 Running locally
 ---------------
-If the board is connected to this machine and probe-rs is installed:
+If the board is connected to this machine and probe-rs is installed,
+`cargo run` builds the example and flashes it through the runner set in
+`.cargo/config.toml`, then prints its log over RTT:
 
 ```bash
-cargo run --example gpio_hal_blinky
+cargo run --example display_dsi_lcd
 ```
+
+The runner names no probe, so this is for a host with one debug probe. On a
+host with more, `PROBE_RS_PROBE=<VID:PID:serial> cargo run …` names it.
 
 Testing
 -------
@@ -171,21 +186,23 @@ Two testing modes are supported:
 ### Mode 1: Debug Probe Tests (probe-rs + RTT)
 Requires an ST-Link probe and `probe-rs` installed.
 
-Run the full test suite (~2 min, flashes and runs all tests automatically):
+Run every suite — `hw_diag`, `test_sdram` and `test_touch`, read from cargo
+(`./run_tests.sh --list`). Each is flashed and read over RTT; a minute or
+two:
 
-    ./run_tests.sh
+    ./run_tests.sh            # the same as ./run_tests.sh all, or make probe-test
 
-Run individual tests:
+By name:
 
-    ./run_tests.sh test_led         # LED on/off, toggle, patterns (16 tests)
-    ./run_tests.sh test_sdram       # Fast SDRAM spot-checks (14 tests, ~10s)
-    ./run_tests.sh test_sdram_full  # Exhaustive SDRAM tests, all 16MB (13 tests, ~3-5min)
-    ./run_tests.sh test_gpio        # PA0 button input, GPIO output (5 tests)
-    ./run_tests.sh test_uart        # USART1 TX, formatted output (4 tests)
-    ./run_tests.sh test_timers      # TIM2/TIM3 delays, PWM, cancel (8 tests)
-    ./run_tests.sh test_dma         # DMA2 mem-to-mem transfers (5 tests)
-    ./run_tests.sh test_lcd         # DSI LCD init, color fills (13 tests)
-     ./run_tests.sh test_all         # All non-USB in one flash (44 tests, ~60s)
+    ./run_tests.sh hw_diag      # 24 checks: the SDRAM, the display's fills and text, the touch controller, the GPIO and LEDs
+    ./run_tests.sh test_sdram   # 10 checks
+    ./run_tests.sh test_touch   # 5 checks
+    ./run_tests.sh test_soak    # the SDRAM soak: no time limit, stopped by hand
+
+Not through it: the `display_*` examples (a person at the panel;
+`./run_tests.sh display_hello_eg` builds one and prints the command that
+flashes it) and the USB examples (`make usb-test`). On a host with more
+than one debug probe, name it: `PROBE_SERIAL=<serial> ./run_tests.sh …`.
 
 Results are saved to `test-results/`.
 
@@ -210,25 +227,24 @@ You can also run the Python test standalone:
 
 ### Test Coverage Summary
 
-All probe-rs tests verified on STM32F469I-DISCO B08 (NT35510 panel) on 2026-03-30.
+Run on STM32F469I-DISCO B08 (NT35510 panel) on 2026-12-21; the counts are
+that day's, as the runner and the tests printed them (AGENTS.md, "Hardware
+Test Evidence").
 
-| Test | Peripherals | Tests | Device | Mode |
+| Example | Peripherals | Checks | Device | Run by |
 |---|---|---|---|---|
-| `test_led` | GPIO | 16 | PASS | Probe |
-| `test_sdram` | FMC | 14 | PASS | Probe |
-| `test_sdram_full` | FMC | 13 | PASS | Probe |
-| `test_gpio` | GPIO, Button | 5 | PASS | Probe |
-| `test_uart` | USART1 | 4 | PASS | Probe |
-| `test_timers` | TIM2, TIM3, DWT | 8 | PASS | Probe |
-| `test_dma` | DMA2, DWT | 5 | PASS | Probe |
-| `test_lcd` | DSI, LTDC, OTM8009A | 13 | PASS | Probe |
-| `test_touch` | I2C1, FT6X06 | 5 | PASS | Probe |
-| `test_all` | All above + RNG + ADC | 44 | PASS | Probe |
-| `hw_diag` | All above (on-screen) | 24 | PASS | Probe |
-| `test_soak` | SDRAM | continuous | Explicit only | — |
-| `test_usb_standalone` | USB OTG FS | 5 | not run | Standalone |
+| `hw_diag` | SDRAM, display, touch, GPIO, LEDs | 24/24 | PASS | `./run_tests.sh all` |
+| `test_sdram` | FMC | 10/10 | PASS | `./run_tests.sh all` |
+| `test_touch` | I2C1, FT6X06 | 5/5 | PASS | `./run_tests.sh all` |
+| `test_usb_standalone` | USB OTG FS | 5/5 | PASS | `make usb-test` (st-flash) |
+| `display_dsi_lcd`, `display_hello_eg`, `display_regdump`, `display_touch_argb8888`, `display_touch_rgb565` | DSI, LTDC (and touch) | — | each drawn on the panel, photographed | `./run_tests.sh <name>`, then the command it prints |
+| `test_soak` | SDRAM | continuous | not in that day's runs | by name; no time limit |
 
 ### Hardware Test Evidence (2026-03-30)
+
+The record of that day. Eight of its rows name examples that were
+consolidated on 2026-04-12; the runs since are in AGENTS.md, "Hardware
+Test Evidence".
 
 | Subsystem | Test | Result | Details |
 |---|---|---|---|
