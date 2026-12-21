@@ -169,7 +169,7 @@ every example that is not a `display_*` (a person must look), not usb
 |------|---------|----------|-----------------|
 | `test_soak` | `./run_tests.sh test_soak` | hours (stop by hand) | Continuous rotating patterns + bit fade (DRAM retention) on the full 16MB |
 | `test_usb_standalone`, `usb_minimal` | `make usb-test` (st-flash; never probe-rs) | ~30s | USB CDC echo |
-| `display_*` | `probe-rs run --chip STM32F469NIHx --example display_touch_rgb565 --features framebuffer,touch` | a person's eyes | the panel, the touch |
+| `display_*` | `./run_tests.sh display_touch_rgb565`: builds it (release) and prints the `probe-rs run` command, with the probe from the list and the file cargo built — run that line | a person's eyes, or a camera on the panel | the panel, the touch |
 
 On a host with more than one debug probe (the bench host has the F469's
 ST-Link and an ESP JTAG), `PROBE_SERIAL=066FFF505567494867224125

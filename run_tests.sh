@@ -62,9 +62,10 @@ for t in json.load(sys.stdin)["packages"][0]["targets"]:
 
 # The file cargo built for a target of this crate (empty if none), read from cargo's own
 # message: a target-dir set in any config would hide it from a guess under ./target, and
-# on the bench host one is set.
+# on the bench host one is set. The third argument, when there is one, is the features the
+# target requires: without them cargo builds nothing for it, and says nothing.
 artifact_path() {
-    cargo build --release --target thumbv7em-none-eabihf --"$1" "$2" --message-format=json-render-diagnostics 2>/dev/null |
+    cargo build --release --target thumbv7em-none-eabihf --"$1" "$2" ${3:+--features "$3"} --message-format=json-render-diagnostics 2>/dev/null |
         python3 -c '
 import json, sys
 for line in sys.stdin:
@@ -118,6 +119,34 @@ check_probe() {
     fi
     probe_args=(--probe "${vidpid}:${PROBE_SERIAL}")
     export PROBE_RS_PROBE="${vidpid}:${PROBE_SERIAL}"
+}
+
+# A display example is not run by this runner: whether the panel showed the picture is for
+# eyes on the panel, or a camera on it. What the runner can do is build it as it builds a
+# suite — release, with the features the example requires — and print the command it uses
+# to flash a suite: the file cargo says it built, the chip, the protocol, and the probe from
+# the list. A command to copy, not one to guess. Until 2026-12-21 this printed
+# `probe-rs run --chip … --target … --example … --features …`, which is the syntax of
+# cargo-probe-rs without its `cargo`: plain `probe-rs run` refuses `--target`, so the one
+# command this runner printed for a display example could not run (seen on the board's host).
+display_hint() {
+    local example=$1 features elf_path
+    features=$(example_features "$example")
+    if ! cargo build --release --example "$example" --target thumbv7em-none-eabihf ${features:+--features "$features"} > "${LOG_DIR}/${example}_build.log" 2>&1; then
+        echo -e "${RED}BUILD FAILED: ${example}${NC}"
+        sed 's/^/  /' "${LOG_DIR}/${example}_build.log" | tail -n 25
+        return 1
+    fi
+    elf_path=$(artifact_path example "$example" "$features")
+    if [ -z "$elf_path" ] || [ ! -f "$elf_path" ]; then
+        echo -e "${RED}ELF not found for ${example}: cargo did not say where it put it${NC}"
+        return 1
+    fi
+    echo "Built ${example} (release${features:+, features: ${features}}). To flash it and read its log:"
+    local cmd=(probe-rs run "${probe_args[@]}" --chip "$CHIP" --protocol "$PROBE_PROTOCOL" "$elf_path")
+    printf '  '
+    printf '%q ' "${cmd[@]}"
+    echo
 }
 
 is_suite() {
@@ -513,7 +542,8 @@ else
         exit 1
     fi
     # probe-rs breaks USB enumeration on this board, and a display_* example waits for
-    # eyes: neither goes through this runner (the review of PR #35).
+    # eyes: neither is run by this runner (the review of PR #35). A display example is
+    # built, and the command that flashes it is printed.
     case "$TARGET" in
         *usb*)
             echo -e "${RED}${TARGET} is not run through probe-rs: it breaks USB timing.${NC}"
@@ -521,9 +551,10 @@ else
             exit 1
             ;;
         display_*)
-            echo -e "${YELLOW}${TARGET} needs a person at the panel; it is not a suite.${NC}"
-            echo "probe-rs run --chip ${CHIP} --target thumbv7em-none-eabihf --example ${TARGET} --features $(example_features "$TARGET")"
-            exit 1
+            echo -e "${YELLOW}${TARGET} is not a suite: what the panel showed is for eyes on the panel. Nothing here judges it.${NC}"
+            check_probe
+            display_hint "$TARGET" || exit 1
+            exit 1 # nothing was run by this runner
             ;;
     esac
     check_probe
