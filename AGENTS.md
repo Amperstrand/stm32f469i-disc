@@ -45,7 +45,90 @@ never answered `PING` with `PONG` — it compared the packet as read against
 three forms, none of them the `PING\r\n` a host sends — and `STATS`
 answered in two lines where the host reads one (#37).
 
-Not run: the `display_*` examples — a person at the panel.
+Not run in that window: the `display_*` examples — a person at the panel.
+(Run that evening, by the bench camera: the next section.)
+
+### Test Date: 2026-12-21, evening — the `display_*` examples on the panel, by camera
+
+The display examples had not been on a panel since 2026-03-30, with the HAL
+at `05d999d`. The same seat and nobody at the panel: the bench's camera
+stood in for the eyes this page asks for — a phone running Chrome on a
+page served from the host over `adb reverse`, which hands it the back
+camera and posts every frame back. Three holds on `f469-specter-film`,
+each released on exit; `PROBE_SERIAL` as above. Every example was built
+release, with the features cargo declares for it, into a target directory
+of its own, and flashed with `probe-rs run --probe <the probe from the
+list> --chip STM32F469NIHx --protocol Swd <the ELF>`. The photographs are
+one sheet,
+[`docs/evidence/2026-12-21-panel.jpg`](docs/evidence/2026-12-21-panel.jpg):
+whole 1920×1440 frames, not cropped.
+
+**The camera was shown to be an instrument before it was used as one.**
+The BSP at `93bbf39` (HAL `05d999d`, the commit whose record below says
+`display_hello_eg` worked) drew its picture — `Hello embedded-graphics!`,
+the circle, the rectangle, the triangle, each in its colour (the sheet's
+seventh frame) — and the same seat with no display example running
+photographed a dark panel (the eighth).
+
+| `display_*` example | HAL `fc4c83e` (this `main`) | HAL `3dc2c85` (`stm32-rs/stm32f4xx-hal#866`'s head) |
+|---|---|---|
+| `display_dsi_lcd` | drawn: the rainbow gradient over the whole panel | the same picture |
+| `display_hello_eg` | drawn: `Hello embedded-graphics!` and the three shapes | the same picture |
+| `display_regdump` | drawn: six colour bars, the register dump as text | the same picture |
+| `display_touch_argb8888` | drawn: red, green, blue, white; the label in a translucent box | the same picture |
+| `display_touch_rgb565` | drawn: the same bands; the label, no box — `RGB565 + Touch` / `u16 / 2bpp / 480x800`, legible enlarged | the same picture |
+
+"The same picture" is measured, not judged by eye. On a 96×72 thumbnail of
+each frame, the mean difference per channel value is 0.9 to 2.6 between
+two photographs of one unchanged picture (two frames of one run, or an
+example's two builds), 46 to 59 between two different examples, and 30 to
+66 between a drawn panel and the dark one. For the two examples the March
+BSP has (`display_dsi_lcd`, `display_hello_eg`), the PR head's frame is
+1.3 from the March control's.
+
+Over RTT, both lines the same: `display_dsi_lcd` and `display_hello_eg`
+end `HIL_RESULT:<name>:PASS`; `display_regdump` prints its dump
+(`PLLSAICFGR: 0x28030dc0  PLLN=55 PLLR=2 PLLM=4`, `pixel_clock_khz: 27500
+(expected 27429)`, `HLINE: 1253  HSA: 4  HBP: 77`, `WCFGR: 0x0000000a
+COLMUX=5`, `LCOLCR: 0x00000005  COLC=5`, `VPSIZE: 480`);
+`display_touch_rgb565` logs each step through `touch loop`;
+`display_touch_argb8888` logs only at init and on a touch, so one line is
+all it has to say.
+
+The ELFs, by the first twelve of their SHA-256:
+
+| example | HAL `fc4c83e` | HAL `3dc2c85` |
+|---|---|---|
+| `display_dsi_lcd` | `db58abf768b3` | `d38e530842db` |
+| `display_hello_eg` | `a289b4264c82` | `16b48a474d60` |
+| `display_regdump` | `97be1270da9b` | `3684b7b1a59b` |
+| `display_touch_argb8888` | `dd2ddeefff1a` | `f44dd85757e1` |
+| `display_touch_rgb565` | `e56870abc009` | `2e8f3c914d62` |
+
+The controls: `fc6e6d087a04` (`display_hello_eg`) and `9c9ad044e2c7`
+(`display_dsi_lcd`), both `93bbf39`, drawn again at the end of a series.
+
+**Why the PR head was flashed as well as this `main`.** This `main` pins
+the fork's `master`. In `src/`, #866's head is that plus 90 changed lines
+in `dsi.rs` and `ltdc.rs`, every one a doc comment or inside a
+`#[cfg(all(test, feature = "framebuffer"))]` module; nothing compiled
+differs by the source. The board was not asked to take that on trust:
+the BSP's pin was changed to `3dc2c85` in a scratch checkout (it builds
+unchanged), and that was flashed and photographed too.
+
+**Not shown by this run:**
+- **the touch.** No finger: `display_touch_*` reports a touch only when
+  one is made, and none was. `test_touch`'s 5 of 5, above, is the
+  controller answering.
+- **which panel it is.** The DSI read that would tell an NT35510 from an
+  OTM8009A fails on this board, as this page records; the examples drive
+  it as NT35510, revision B08, by default. #866's OTM8009A case is not
+  tested: the fleet has no such board.
+- **motion.** `display_dsi_lcd`'s gradient rolls; two photographs four
+  seconds apart do not show it rolling.
+- **what an eye judges** — colour accuracy, ghosting at an angle, flicker.
+  The camera shows that the panel carries the picture the example draws;
+  a person at the panel is still the test of how it looks.
 
 ### Test Date: 2026-03-30 (post-bugfix re-verification, stm32f4xx-hal 05d999d)
 
