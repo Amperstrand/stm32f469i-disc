@@ -70,21 +70,51 @@ fn main() -> ! {
         let _i2c = fresh_i2c(&mut rcc);
         pass("i2c_init");
 
-        // Test 2: FT6X06 chip ID read (register 0xA8)
+        // Test 2: FT6X06 chip ID read (register 0xA8). The controller is not awake when the
+        // panel's power comes up: on the board it answered 0x00 for 400 ms and then 0x11
+        // (#43), and a check that passes on any read passed on the 0x00. So: wait for a
+        // non-zero ID, with a bound, and require one.
         defmt::info!("TEST ft6x06_chip_id: RUNNING");
         {
             let mut i2c = fresh_i2c(&mut rcc);
-            let mut buf = [0u8; 1];
-            match i2c.write_read(FT6X06_I2C_ADDR, &[0xA8], &mut buf) {
-                Ok(()) => {
-                    let chip_id = buf[0];
-                    defmt::info!("  FT6X06 chip ID: {:#04X}", chip_id);
-                    pass("ft6x06_chip_id");
+            let mut waited_ms = 0u32;
+            let mut chip_id = 0u8;
+            let mut read_failed = false;
+            loop {
+                let mut buf = [0u8; 1];
+                match i2c.write_read(FT6X06_I2C_ADDR, &[0xA8], &mut buf) {
+                    Ok(()) => {
+                        chip_id = buf[0];
+                        if chip_id != 0x00 {
+                            break;
+                        }
+                    }
+                    Err(e) => {
+                        defmt::error!("  I2C error: {:?}", defmt::Debug2Format(&e));
+                        read_failed = true;
+                        break;
+                    }
                 }
-                Err(e) => {
-                    defmt::error!("  I2C error: {:?}", defmt::Debug2Format(&e));
-                    fail("ft6x06_chip_id", "I2C read failed");
+                if waited_ms >= 1000 {
+                    break;
                 }
+                delay.delay_ms(50u32);
+                waited_ms += 50;
+            }
+            if read_failed {
+                fail("ft6x06_chip_id", "I2C read failed");
+            } else if chip_id == 0x00 {
+                fail(
+                    "ft6x06_chip_id",
+                    "the chip ID stayed 0x00 for a second: the controller did not wake",
+                );
+            } else {
+                defmt::info!(
+                    "  FT6X06 chip ID: {:#04X} (first non-zero {} ms after the first read)",
+                    chip_id,
+                    waited_ms
+                );
+                pass("ft6x06_chip_id");
             }
         }
 
