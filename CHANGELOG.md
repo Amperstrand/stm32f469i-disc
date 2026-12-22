@@ -32,6 +32,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   config — `~/.cargo/config.toml` on the bench host sets one — made it report a
   good build as "ELF not found". **Checked by parse, `shellcheck`, `--list`,
   `--help`, the refusals and a build only — not on a board.**
+- The command the runner prints for a `display_*` example runs. It was
+  `probe-rs run --chip … --target … --example … --features …`, the syntax of
+  cargo-probe-rs without its `cargo`: plain `probe-rs run` refuses `--target`
+  (0.31, on the bench host), so the one command the runner printed for a
+  display example could not run — copied into a loop on 2026-12-21, it
+  flashed nothing, five times, and a dark panel was nearly read as the
+  code's. It now builds the example as it builds a suite (release, with the
+  features cargo declares for it) and prints the `probe-rs run` line it uses
+  for a suite: the probe from the list, the chip, the protocol, and the file
+  cargo built. **Checked on the board (2026-12-21): the printed line, copied
+  as printed, flashed `display_hello_eg` and the panel drew it.**
 
 - The runner names its probe. With more than one debug probe on the host and
   no `PROBE_SERIAL`, it refuses — printing `probe-rs list` — instead of
