@@ -238,7 +238,7 @@ Test Evidence").
 | `test_touch` | I2C1, FT6X06 | 5/5 | PASS | `./run_tests.sh all` |
 | `test_usb_standalone` | USB OTG FS | 5/5 | PASS | `make usb-test` (st-flash) |
 | `display_dsi_lcd`, `display_hello_eg`, `display_regdump`, `display_touch_argb8888`, `display_touch_rgb565` | DSI, LTDC (and touch) | — | each drawn on the panel, photographed | `./run_tests.sh <name>`, then the command it prints |
-| `test_soak` | SDRAM | continuous | not in that day's runs | by name; no time limit |
+| `test_soak` | SDRAM | continuous | run for 4 min on one of that day's two HAL lines, stopped by hand | by name; no time limit |
 
 ### Hardware Test Evidence (2026-03-30)
 
