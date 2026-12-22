@@ -73,6 +73,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   line ending, and the second line was taken as the next command's answer —
   the first `PING` lost its `PONG` to it and every answer after was one
   behind. The host drops what is still waiting before it asks.
+- `test_touch`'s chip-ID check waits for the controller and requires an ID
+  (#43). It read register `0xA8` about 120 ms after the panel's power was
+  toggled and passed on any successful read; on the board it read `0x00` — the
+  controller is not awake yet — and reported 5 of 5. It now polls for a
+  non-zero ID for at most a second and fails if the read fails or the ID stays
+  `0x00`. **Seen on the board (2026-12-21): `FT6X06 chip ID: 0x11 (first
+  non-zero 400 ms after the first read)`, 5 of 5 — and, pointed at an address
+  nothing answers at, `I2C error: "NoAcknowledge(Address)"`, `FAIL I2C read
+  failed`, 4 of 5.** Not seen: the branch for an ID that stays `0x00`; no
+  controller at hand does that.
 
 ### Changed
 
