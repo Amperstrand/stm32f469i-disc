@@ -2,6 +2,20 @@
 
 Board support crate for the STM32F469I-DISCOVERY kit. An async version using Embassy is available at [embassy-stm32f469i-disco](https://github.com/Amperstrand/embassy-stm32f469i-disco). Plan is to upstream fixes and improvements to stm32f4xx-hal and related crates once testing is complete.
 
+## The board
+
+This project runs on the STM32F469I-DISCO, and **the board's facts live once, in the
+BSP** — `Amperstrand/embassy-stm32f469i-disco`, at the tag `v0.3.0` (`2ff1f2a`): its
+pins, the panels and their timing, the known issues, the clock pitfalls, the Renode
+platform, the HIL contract, the camera bench, the evidence ledger. The map of where
+each fact is: [the handbook's board page](https://github.com/Amperstrand/hackathon-tooling/blob/main/docs/handbook/board-stm32f469i-disco.md). What this project uses: this is the sync-HAL BSP for the board.
+A fact learned about the board is filed on the BSP first and linked from here. Where
+this file still states board lore, it is this project's own experience of it — the
+canonical text is the BSP's.
+This file's *Hardware Test Evidence* and *Known Issues* are the sync HAL's own
+history. Where they state a fact about the board itself, the embassy BSP is the
+canonical home and this file defers to it.
+
 ## Status: Active
 
 This BSP is actively developed and tested. An Embassy async version exists at `embassy-stm32f469i-disco` for async use cases. Upstream contributions to `stm32f4xx-hal` and related crates are planned once hardware testing is complete and all decisions are finalized.
