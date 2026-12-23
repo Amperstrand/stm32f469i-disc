@@ -56,7 +56,7 @@ otm8009a = { git = "https://github.com/Amperstrand/otm8009a", rev = "76dcda9" }
 # The tag v0.2.1 (49a372c) — the one rev of this crate the fleet pins: the embassy
 # BSP has it too. 0.2.0 (263d8e4) until 2026-12-20; v0.2.1 only adds the power and
 # diagnostics helpers and makes `read_id` public. crates.io has 0.1.0 only.
-nt35510 = { git = "https://github.com/Amperstrand/nt35510", rev = "49a372c" }
+nt35510 = { git = "https://github.com/Amperstrand/nt35510", rev = "dbdeab99b462b3ddb0327ede33ecee9b16df5e3c" }
 ft6x06-rs = { git = "https://github.com/Amperstrand/ft6x06-rs", rev = "fa4b41c", default-features = false, features = ["sync-driver"], optional = true }
 
 [dependencies.embedded-hal]
