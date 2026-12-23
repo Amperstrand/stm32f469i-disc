@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- CI gains the embassy BSP's gates — an MSRV job, `cargo-machete`, `cargo-deny`
+  (advisories reported, bans/licenses/sources blocking; `deny.toml` new) — and the
+  MSRV job found the manifest's `rust-version` was not true: the graph needs 1.95
+  (the fork's `stm32f4xx-hal` 0.23 requires it), where it said 1.87. It says 1.95,
+  proven on 1.95.0 with every feature. `embedded-graphics-core` is in the machete
+  ignore list with its reason (the `framebuffer` feature turns it on by name).
+
 ### Fixed
 
 - CI and `make check` work on `main` again. Both built examples from a hand-kept

@@ -19,7 +19,13 @@ canonical home and this file defers to it.
 ## Status: Active
 
 This BSP is actively developed and tested. An Embassy async version exists at `embassy-stm32f469i-disco` for async use cases. Upstream contributions to `stm32f4xx-hal` and related crates are planned once hardware testing is complete and all decisions are finalized.
-
+CI since 2026-12-23 carries the embassy BSP's gates — an MSRV job, `cargo-machete`,
+`cargo-deny` (advisories reported, bans/licenses/sources blocking; `deny.toml`) — and
+the MSRV job found the manifest's `rust-version` was not true: the graph needs 1.95
+(the fork's `stm32f4xx-hal` 0.23 requires it; `heapless` 0.9 needs 1.88), where it
+said 1.87. It says 1.95 now, and the job proves it on 1.95.0 with every feature.
+`embedded-graphics-core` is in the machete ignore list: the `framebuffer` feature
+turns it on by name and no source names the crate.
 ## Known-Good Pins
 
 | Commit | Notes |

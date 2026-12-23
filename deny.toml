@@ -1,0 +1,51 @@
+# cargo-deny for the whole workspace at the same feature set CI builds:
+#   cargo deny check
+#
+# The licence allow-list is the set the dependency graph actually carries
+# (`cargo deny list`): MIT and Apache-2.0 for nearly everything (the usual
+# dual licence), 0BSD for our own `nt35510`, Unicode-3.0 for `unicode-ident`,
+# and Unlicense as the second arm of the MIT-OR-Unlicense crates
+# (aho-corasick, byteorder, memchr). The rest of the list is room for the
+# same family, so a new dependency does not fail on a licence we would
+# accept anyway. This automates the licence reading that the CHANGELOG's
+# cargo-update entries do by hand.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = [
+    # bare-metal 0.2.5 is deprecated and archived (RUSTSEC-2026-0110), a
+    # transitive of cortex-m 0.7 — which the whole pinned March-2026 embassy
+    # release set carries. No safe upgrade exists on that line; the next
+    # embassy wave move is what clears it. This crate's own code does not
+    # use it.
+    "RUSTSEC-2026-0110",
+]
+
+[licenses]
+version = 2
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "MIT-0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "0BSD",
+    "Zlib",
+    "Unicode-3.0",
+    "Unlicense",
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-git = [
+    "https://github.com/Amperstrand/nt35510",
+    "https://github.com/Amperstrand/otm8009a",
+    "https://github.com/Amperstrand/ft6x06-rs",
+    "https://github.com/Amperstrand/stm32f4xx-hal",
+]

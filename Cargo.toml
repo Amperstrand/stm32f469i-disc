@@ -23,7 +23,7 @@ keywords = [
 license = "0BSD"
 name = "stm32f469i-disc"
 repository = "https://github.com/Amperstrand/stm32f469i-disc"
-rust-version = "1.87"
+rust-version = "1.95"
 version = "0.4.0"
 readme = "README.md"
 
@@ -119,3 +119,9 @@ rpath = false
 debug = true
 lto = true
 opt-level = "s"
+
+# cargo-machete cannot see this one: the `framebuffer` feature turns it on by
+# name so its types are there through `embedded-graphics`'s re-export, and no
+# source names the crate.
+[package.metadata.cargo-machete]
+ignored = ["embedded-graphics-core"]
